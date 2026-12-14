@@ -1,13 +1,14 @@
 """Prosthetic view. ``ProstheticRenderer`` is the seam: swap in a 3D renderer without touching the app."""
 from __future__ import annotations
 
+import math
 from typing import Protocol
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QPainter, QPen
+from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QWidget
 
-from .control import MODE_LABEL, ControlConfig, ControlOutput, ProstheticController
+from .control import ControlOutput, ProstheticController
 from .theme import BG, COL_A, COL_B, COL_CO, DIM, EDGE, FG, PANEL
 
 
@@ -17,12 +18,19 @@ class ProstheticRenderer(Protocol):
 
 W, H = 900, 580
 PIVOT = QPointF(300, 335)  # wrist joint in design space
-FINGER = ((70, 60), (52, 75), (40, 55))  # (segment length, curl degrees at full grip)
-THUMB = ((60, 35, -75), (48, 0, -45))  # (length, rest angle, curl)
+# four fingers, front (index) to back (pinky): (base x, base y, link lengths)
+FINGERS = (
+    (160, -52, (70, 52, 40)), (152, -60, (78, 58, 44)), (144, -68, (70, 52, 40)), (136, -76, (54, 40, 32)),
+)
+CURL = (60, 75, 55)  # degrees per finger joint at full grip
+THUMB = ((58, 40, -70), (46, 0, -45))  # (length, rest angle, curl)
+SHADE = ("#b8bdc5", "#c5c9cf", "#d0d3d8", "#dadde1")
+EDGE_DARK = "#4b5563"
+TIP = "#6b7280"
 
 
 class HandWidget(QWidget):
-    """Side-view articulated hand (QPainter). Fingers curl with grip, wrist swings with A - B."""
+    """Side-view articulated hand (QPainter). Fingers curl with grip; the hand rolls with wrist rotation."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -58,8 +66,8 @@ class HandWidget(QWidget):
         p.setBrush(QColor(PANEL))
         p.drawRoundedRect(QRectF(20, 270, 280, 130), 8, 8)
         for tag, name, col, rect, act in (
-            ("B", "EXTENSOR", COL_B, QRectF(40, 278, 240, 54), s.act[1]),
-            ("A", "FLEXOR", COL_A, QRectF(40, 338, 240, 54), s.act[0]),
+            ("B", "extensor", COL_B, QRectF(40, 278, 240, 54), s.act[1]),
+            ("A", "flexor", COL_A, QRectF(40, 338, 240, 54), s.act[0]),
         ):
             c = QColor(col)
             c.setAlpha(int(35 + 220 * act))
@@ -68,8 +76,7 @@ class HandWidget(QWidget):
             p.drawRoundedRect(rect, 6, 6)
             p.setPen(QColor(FG))
             self._font(p, 20, True)
-            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, f"Muscle {tag} ({name.lower()})")
-        # meters above (B) and below (A) the forearm with live % callouts
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, f"Muscle {tag} ({name})")
         for col, y, act, tag in ((COL_B, 225, s.act[1], "B"), (COL_A, 414, s.act[0], "A")):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(EDGE))
@@ -79,74 +86,78 @@ class HandWidget(QWidget):
             p.setPen(QColor(col))
             self._font(p, 26, True)
             p.drawText(QRectF(20, y - 36 if y < 300 else y + 18, 280, 34), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, f"{tag}  {act:4.0%}")
-        # wrist torque arcs: A flexes (clockwise), B extends (counter-clockwise)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        r = QRectF(PIVOT.x() - 80, PIVOT.y() - 80, 160, 160)
-        for col, drive, sign in ((COL_A, s.drive[0], -1), (COL_B, s.drive[1], 1)):
-            if drive > 0:
-                p.setPen(QPen(QColor(col), 9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                p.drawArc(r, 0, int(sign * drive * 70 * 16))
 
     def _hand(self, p: QPainter, s: ControlOutput) -> None:
-        edge = COL_CO if s.latched else "#4b5563"
+        edge = COL_CO if s.rotate_mode else EDGE_DARK
         p.save()
         p.translate(PIVOT)
-        p.rotate(s.wrist * 32)
         p.scale(1.3, 1.3)
+        p.setPen(QPen(QColor(EDGE_DARK), 3))
+        p.setBrush(QColor("#9ca3af"))  # wrist cuff, does not roll with the hand
+        p.drawRoundedRect(QRectF(-16, -50, 30, 100), 6, 6)
+        # roll about the forearm axis: the hand foreshortens vertically as it rotates edge-on
+        p.scale(1, max(0.35, math.cos(s.rotation * math.pi / 2)))
         p.setPen(QPen(QColor(edge), 3))
-        for k in (3, 2, 1):  # three fingers behind, slightly offset and dimmer
+        for (bx, by, lens), shade in reversed(list(zip(FINGERS, SHADE))):
             p.save()
-            p.translate(150 - 12 * k, -52 - 9 * k)
-            self._chain(p, [(L, c * s.grip) for L, c in FINGER], "#d4d7dc", 24)
+            p.translate(bx, by)
+            self._chain(p, [(L, c * s.grip) for L, c in zip(lens, CURL)], shade, 25, tip=True)
             p.restore()
+        palm = QPainterPath()
+        palm.addRoundedRect(QRectF(14, -64, 156, 128), 30, 30)
         p.setBrush(QColor("#e1e4e8"))
-        p.drawRoundedRect(QRectF(0, -62, 170, 124), 26, 26)
-        p.save()  # front (index) finger
-        p.translate(158, -50)
-        self._chain(p, [(L, c * s.grip) for L, c in FINGER], "#b8bdc5", 26)
+        p.drawPath(palm)
+        p.save()  # thumb: rest angle, curls toward the fingers
+        p.translate(80, 52)
+        self._chain(p, [(L, rest + c * s.grip) for L, rest, c in THUMB], SHADE[0], 28, tip=True)
         p.restore()
-        p.save()  # thumb opposes: rest angle then curls up toward the fingers
-        p.translate(70, 52)
-        self._chain(p, [(L, rest + c * s.grip) for L, rest, c in THUMB], "#b8bdc5", 28)
-        p.restore()
-        p.setBrush(QColor(COL_CO if s.latched else "#4b5563"))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.drawEllipse(QPointF(0, 0), 15, 15)
         p.restore()
 
     @staticmethod
-    def _chain(p: QPainter, links, fill: str, width: float) -> None:
+    def _chain(p: QPainter, links, fill: str, width: float, tip: bool) -> None:
         """Forward kinematics: each link rotates relative to its parent, then translates along itself."""
         p.save()
         p.setBrush(QColor(fill))
-        for length, angle in links:
+        for i, (length, angle) in enumerate(links):
             p.rotate(angle)
-            p.drawRoundedRect(QRectF(-width / 2.2, -width / 2, length + width / 2.2, width), width / 2, width / 2)
+            p.drawRoundedRect(QRectF(-width / 2.2, -width / 2, length + width / 2.2, width), width / 2.4, width / 2.4)
+            if tip and i == len(links) - 1:  # rubber fingertip pad
+                p.setBrush(QColor(TIP))
+                p.drawRoundedRect(QRectF(length - 10, -width / 2, 14, width), 6, 6)
+                p.setBrush(QColor(fill))
             p.translate(length, 0)
         p.restore()
 
     def _badges(self, p: QPainter, s: ControlOutput) -> None:
-        def badge(rect: QRectF, text: str, on: bool, col: str) -> None:
-            c = QColor(col)
+        def badge(rect: QRectF, text: str, on: bool) -> None:
+            c = QColor(COL_CO)
             c.setAlpha(255 if on else 0)
-            p.setPen(QPen(QColor(col if on else EDGE), 2))
+            p.setPen(QPen(QColor(COL_CO if on else EDGE), 2))
             p.setBrush(c)
             p.drawRoundedRect(rect, 3, 3)
             p.setPen(QColor("#ffffff" if on else DIM))
             self._font(p, 22, True)
             p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
 
-        badge(QRectF(560, 20, 320, 52), "Co-contraction: " + ("detected" if s.co_active else "none"), s.co_active, COL_CO)
-        badge(QRectF(560, 84, 320, 52), "Grip locked" if s.latched else "Grip free", s.latched, COL_CO)
+        badge(QRectF(560, 20, 320, 52), "Hand open / close", not s.rotate_mode)
+        badge(QRectF(560, 84, 320, 52), "Wrist rotation", s.rotate_mode)
         p.setPen(QColor(DIM))
         self._font(p, 18)
-        p.drawText(QRectF(20, 20, 520, 28), Qt.AlignmentFlag.AlignLeft, "Mode: " + MODE_LABEL[s.mode])
+        p.drawText(QRectF(20, 20, 520, 28), Qt.AlignmentFlag.AlignLeft, "Co-contraction: " + ("detected" if s.co_active else "none") + "  (toggles mode)")
         p.setPen(QColor(FG))
         self._font(p, 22, True)
-        p.drawText(QRectF(20, 52, 520, 32), Qt.AlignmentFlag.AlignLeft, f"Grip {s.grip:4.0%}    Wrist {s.wrist:+.2f}")
+        p.drawText(QRectF(20, 52, 520, 32), Qt.AlignmentFlag.AlignLeft, f"Grip {s.grip:4.0%}    Rotation {s.rotation * 90:+.0f} deg")
+        # roll dial: line shows hand orientation about the forearm axis
+        c = QPointF(740, 205)
+        p.setPen(QPen(QColor(EDGE), 2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(c, 40, 40)
+        a = s.rotation * math.pi / 2
+        p.setPen(QPen(QColor(COL_CO if s.rotate_mode else EDGE_DARK), 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(QPointF(c.x() - 34 * math.cos(a), c.y() - 34 * math.sin(a)), QPointF(c.x() + 34 * math.cos(a), c.y() + 34 * math.sin(a)))
 
     def _strip(self, p: QPainter, s: ControlOutput) -> None:
-        col = COL_CO if (s.co_active or s.latched) else COL_A if s.active[0] and not s.active[1] else COL_B if s.active[1] and not s.active[0] else DIM
+        col = COL_CO if s.co_active else COL_A if s.active[0] and not s.active[1] else COL_B if s.active[1] and not s.active[0] else DIM
         r = QRectF(20, 490, 860, 80)
         p.setPen(QPen(QColor(EDGE), 2))
         p.setBrush(QColor(PANEL))

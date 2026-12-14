@@ -52,7 +52,7 @@ def test_co_contraction_detected_when_both_exceed_within_window():
     for _ in range(50):
         events += c.update((0.6, 0.6), DT).events
     assert [e.kind for e in events].count("co_contraction") == 1
-    assert c.latched
+    assert c.rotate_mode
 
 
 def test_staggered_squeezes_inside_window_count_but_outside_do_not():
@@ -66,44 +66,41 @@ def test_staggered_squeezes_inside_window_count_but_outside_do_not():
     assert not run(c2, 0.0, 0.6, 0.3).co_active
 
 
-def test_co_contraction_toggles_lock_and_lock_freezes_grip():
+def test_co_contraction_switches_dof_and_back():
     c = ProstheticController()
-    run(c, 0.8, 0, 0.5)
+    run(c, 0.8, 0, 0.3)
+    grip = c.grip
     run(c, 0, 0, 0.3)
     run(c, 0.7, 0.7, 0.4)
-    assert c.latched
-    frozen = c.grip
+    assert c.rotate_mode and c.grip == grip  # co-contraction itself moves nothing
     run(c, 0, 0, 0.3)
-    run(c, 0.0, 0.9, 1.0)  # B squeeze while locked: ignored
-    assert c.grip == frozen
+    run(c, 0.8, 0.0, 0.5)  # A now rotates the wrist, grip untouched
+    assert c.rotation > 0.3 and c.grip == grip
+    run(c, 0, 0, 0.3)
+    run(c, 0.0, 0.8, 0.5)  # B rotates back
+    assert c.rotation < 0.3
     run(c, 0, 0, 0.5)
-    out = run(c, 0.7, 0.7, 0.4)  # second co-contraction unlocks
-    assert not out.latched
+    out = run(c, 0.7, 0.7, 0.4)  # second co-contraction returns to hand mode
+    assert not out.rotate_mode
+    run(c, 0, 0, 0.3)
+    run(c, 0, 0.8, 0.3)
+    assert c.grip < grip
 
 
-def test_trigger_hold_mode_closes_and_holds_then_opens():
-    c = ProstheticController(ControlConfig(mode="trigger_hold"))
-    run(c, 0.8, 0, 0.15)
-    run(c, 0, 0, 1.0)
-    assert c.grip > 0.99
-    run(c, 0, 0.8, 0.15)
-    run(c, 0, 0, 1.0)
-    assert c.grip < 0.01
-
-
-def test_trigger_hold_lone_burst_cancelled_by_following_co_contraction():
-    c = ProstheticController(ControlConfig(mode="trigger_hold"))
-    run(c, 0.6, 0.0, 0.06)  # A crosses first...
-    run(c, 0.6, 0.6, 0.4)  # ...B follows inside the decision window
-    run(c, 0, 0, 1.0)
-    assert c.latched and c.grip < 0.2
+def test_rotation_is_clamped():
+    c = ProstheticController()
+    run(c, 0.6, 0.6, 0.3)
+    run(c, 0, 0, 0.3)
+    run(c, 1.0, 0.0, 5.0)
+    assert c.rotation == 1.0
+    run(c, 0, 0, 0.3)
+    run(c, 0.0, 1.0, 10.0)
+    assert c.rotation == -1.0
 
 
 def test_invalid_config_raises():
     with pytest.raises(ValueError):
         ControlConfig(on_threshold=0.1, off_threshold=0.2)
-    with pytest.raises(ValueError):
-        ControlConfig(mode="nope")
 
 
 def test_calibration_normalises_and_clips():

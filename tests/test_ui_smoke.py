@@ -38,7 +38,7 @@ def run(w, sec):
         w._tick()
 
 
-def test_calibrate_then_squeeze_then_cocontract_locks(win):
+def test_calibrate_then_squeeze_then_cocontract_switches_mode(win):
     run(win, 1)
     win._calibrate()
     run(win, 8)
@@ -48,7 +48,7 @@ def test_calibrate_then_squeeze_then_cocontract_locks(win):
     assert win._out.grip > 0.3
     win._gesture("co_contraction")
     run(win, 2)
-    assert win._out.latched
+    assert win._out.rotate_mode
     kinds = [e.kind for e in win.events]
     assert "squeeze_a" in kinds and "co_contraction" in kinds and "calibration" in kinds
 

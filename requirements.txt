@@ -5,3 +5,4 @@ pyqtgraph>=0.13.3
 bleak>=0.22
 pyyaml>=6.0
 pytest>=8.0
+pyserial>=3.5

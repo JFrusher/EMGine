@@ -13,8 +13,9 @@ from PyQt6.QtWidgets import (
 )
 
 from .calibration import Calibration, Calibrator
-from .control import MODE_LABEL, MODES, ControlConfig, Event, ProstheticController
+from .control import ControlConfig, Event, ProstheticController
 from .dsp import EMGPipeline, PipelineConfig
+from .output import ServoOutput, list_ports
 from .recorder import Recorder
 from .render import HandWidget, ProstheticRenderer
 from .scopes import RingBuffer, ScopeGrid, Timeline
@@ -66,6 +67,7 @@ class MainWindow(QMainWindow):
         self.source: EMGSource | None = None
         self.calibrator: Calibrator | None = None
         self.recorder: Recorder | None = None
+        self.servo: ServoOutput | None = None
         self.events: list[Event] = []
         self._frozen = False
         self._frame = 0
@@ -217,14 +219,19 @@ class MainWindow(QMainWindow):
     def _control_tab(self) -> QWidget:
         w = QWidget()
         f = QFormLayout(w)
-        self.mode_box = QComboBox()
-        self.mode_box.addItems([MODE_LABEL[m] for m in MODES])
-        self.mode_box.currentIndexChanged.connect(lambda i: self._set_control(mode=MODES[i]))
-        f.addRow("Mapping", self.mode_box)
         d = ControlConfig()
         f.addRow("Squeeze threshold", self._spin(0.05, 0.6, d.on_threshold, 0.01, lambda v: self._set_control(on_threshold=v, off_threshold=round(v * 0.6, 3))))
         f.addRow("Co-contraction threshold", self._spin(0.1, 1.0, d.co_threshold, 0.01, lambda v: self._set_control(co_threshold=v)))
         f.addRow("Co-contraction window (s)", self._spin(0.02, 0.5, d.co_window_s, 0.01, lambda v: self._set_control(co_window_s=v)))
+        self.port_box = QComboBox()
+        self.port_box.setEditable(True)
+        self.port_box.addItems(list_ports())
+        self.servo_cb = QCheckBox("Send to servo board")
+        self.servo_cb.toggled.connect(self._on_servo)
+        row = QHBoxLayout()
+        row.addWidget(self.port_box, 1)
+        row.addWidget(self.servo_cb)
+        f.addRow("Serial port", row)
         return w
 
     @staticmethod
@@ -392,6 +399,19 @@ class MainWindow(QMainWindow):
             self.recorder = None
             self._log(Event(self.controller.t, "info", f"Saved {path} (+ .json events)"))
 
+    def _on_servo(self, on: bool) -> None:
+        if self.servo:
+            self.servo.close()
+            self.servo = None
+        if on:
+            try:
+                self.servo = ServoOutput(self.port_box.currentText().strip())
+            except Exception as e:
+                self.servo_cb.setChecked(False)
+                self._error(f"Servo board: {e}")
+                return
+        self._log(Event(self.controller.t, "info", "Servo output " + ("on" if on else "off")))
+
     def _set_pipeline(self, **kw) -> None:
         try:
             self.pcfg = replace(self.pcfg, **kw)
@@ -424,6 +444,12 @@ class MainWindow(QMainWindow):
         self.status.setStyleSheet(f"color:{COL_OK if st == 'streaming' else COL_ARTIFACT if st.startswith('error') else COL_A}; font-weight:700;")
         self.status.setText(f"{st} · {self.source.fs:g} Hz" + ("" if self.calibrated else " · uncalibrated"))
         self._frame += 1
+        if self.servo and self._frame % 2 == 0:  # ~30 Hz to the board
+            try:
+                self.servo.send(self._out.grip, self._out.rotation)
+            except Exception as e:
+                self.servo_cb.setChecked(False)
+                self._error(f"Servo board: {e}")
         if self._frozen:
             return
         self.hand.set_state(self._out)
@@ -479,7 +505,7 @@ class MainWindow(QMainWindow):
         state = lambda i: "active" if o.active[i] else "idle"
         self.card_a.setText(f"<b>Muscle A (flexor)</b><br>{self._env[0]:.3f} mV<br><span style='font-size:22px'><b>{o.act[0]:.0%}</b></span> {state(0)}")
         self.card_b.setText(f"<b>Muscle B (extensor)</b><br>{self._env[1]:.3f} mV<br><span style='font-size:22px'><b>{o.act[1]:.0%}</b></span> {state(1)}")
-        self.card_c.setText(f"<b>Co-contraction</b><br>{'detected' if o.co_active else 'none'}<br><span style='font-size:22px'><b>{'locked' if o.latched else 'free'}</b></span> grip")
+        self.card_c.setText(f"<b>Co-contraction</b><br>{'detected' if o.co_active else 'none'}<br>Mode<br><span style='font-size:18px'><b>{'wrist rotation' if o.rotate_mode else 'hand'}</b></span>")
 
     def _log(self, e: Event) -> None:
         if e.kind != "info" or e.t:
@@ -491,6 +517,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, ev) -> None:
         if self.rec_btn.isChecked():
             self.rec_btn.setChecked(False)
+        self.servo_cb.setChecked(False)
         if self.source:
             self.source.stop()
         super().closeEvent(ev)

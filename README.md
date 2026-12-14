@@ -24,10 +24,18 @@ Python 3.11+. Tested headless with `QT_QPA_PLATFORM=offscreen`. Linux may need `
 
 ## Control rules
 
-- Squeeze = activation above the squeeze threshold (hysteresis + debounce).
-- Co-contraction = both muscles above the co-contraction threshold within the window. It toggles a grip lock.
-- Mapping `Agonist / Antagonist`: A closes, B opens, speed proportional. `Trigger / Hold`: a burst closes or opens fully and holds.
-- Wrist swings with A minus B. The strip under the hand names the active rule.
+Standard two-site, velocity-proportional scheme with co-contraction mode switching:
+
+- Muscle A closes the hand, Muscle B opens it. Speed is proportional to squeeze strength.
+- Co-contraction (both muscles above the threshold within the window) switches to wrist rotation. A pronates, B supinates.
+- Co-contraction again switches back to hand open/close. Nothing moves during the co-contraction itself.
+- Squeeze detection uses hysteresis and debounce. The strip under the hand names the active rule.
+
+## Physical output (Arduino)
+
+1. Flash `arduino/emgine_servo/emgine_servo.ino` to an Uno/Nano. Servos: grip on pin 9, wrist rotation on pin 10. Tune the angle constants at the top to your linkage first.
+2. In the Control tab pick the serial port and tick **Send to servo board**. The app sends `G<0-100>,R<0-100>\n` at about 30 Hz (G = grip, 100 closed; R = rotation, 50 neutral).
+3. If the link drops the servos hold their last position. Errors untick the box and show in the banner.
 
 ## BLE hardware
 
@@ -37,5 +45,5 @@ Binary packet: `[header][chA, chB] x k`. If connect fails or a packet is malform
 
 ## Layout
 
-`emgine/dsp.py` pipeline - `control.py` controller - `calibration.py` - `sources/` emulated, BLE, replay - `recorder.py` - `render.py`, `scopes.py`, `ui.py` GUI.
+`emgine/dsp.py` pipeline - `control.py` controller - `calibration.py` - `sources/` emulated, BLE, replay - `recorder.py` - `output.py` + `arduino/` - `render.py`, `scopes.py`, `ui.py` GUI.
 Tests: `python -m pytest`.

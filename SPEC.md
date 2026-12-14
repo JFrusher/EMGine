@@ -6,8 +6,10 @@
 
 **Calibration**: rest (2 s), max A (2.5 s), max B (2.5 s). Activation = clip((env - rest) / (peak - rest), 0, 1). Rejects a squeeze under 2x rest.
 
-**Controller**: per-muscle Schmitt trigger (0.20 on / 0.12 off, 40 ms debounce); drive scaled between on-threshold and saturation (0.85); co-contraction = both >= 0.35 within 150 ms, rising edge toggles grip lock; lock freezes grip and wrist.
+**Controller**: per-muscle Schmitt trigger (0.20 on / 0.12 off, 40 ms debounce); drive scaled between on-threshold and saturation (0.85); A drives the active DOF positive, B negative, velocity-proportional (1.5 full-scale travel per second). Co-contraction (both >= 0.35 within 150 ms) toggles the active DOF between hand open/close and wrist rotation, with no motion during it.
 
-**UI**: control bar, 4x2 scope grid (stacked or single stage), control timeline with event markers, hand view (`ProstheticRenderer` protocol), metric cards, event log, recording.
+**Output**: `output.py` sends `G<grip 0-100>,R<rot 0-100>` lines over serial to `arduino/emgine_servo` (2 servos).
 
-**Not done**: elbow actuation, 3D renderer, BLE not tested against real hardware (only packet decoding is unit tested).
+**UI**: control bar, 4x2 scope grid (stacked or single stage), control timeline with event markers, hand view with wrist-roll dial and mode badges (`ProstheticRenderer` protocol), metric cards, event log, recording.
+
+**Not done**: elbow actuation, 3D renderer. Not tested on real hardware: BLE (only packet decoding is unit tested) and the Arduino sketch (never compiled or flashed).
