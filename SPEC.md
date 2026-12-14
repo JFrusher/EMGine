@@ -10,6 +10,6 @@
 
 **Output**: `output.py` sends `G<grip 0-100>,R<rot 0-100>` lines over serial to `arduino/emgine_servo` (2 servos).
 
-**UI**: control bar, 4x2 scope grid (stacked or single stage), control timeline with event markers, hand view with wrist-roll dial and mode badges (`ProstheticRenderer` protocol), metric cards, event log, recording.
+**UI**: control bar, 4x2 scope grid (stacked or single stage), control timeline with event markers, software-rendered 3D hand (shaded meshes, jointed fingers, thumb, socket with muscle-activation pads, wrist roll) and mode badges (`ProstheticRenderer` protocol), metric cards, event log, recording.
 
 **Not done**: elbow actuation, 3D renderer. Not tested on real hardware: BLE (only packet decoding is unit tested) and the Arduino sketch (never compiled or flashed).
