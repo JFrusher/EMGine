@@ -1,0 +1,11 @@
+BG = "#ffffff"
+PANEL = "#f3f4f6"
+EDGE = "#c9ccd1"
+FG = "#1f2328"
+DIM = "#6b7280"
+COL_A = "#b45309"  # Muscle A (flexor)
+COL_B = "#1d4ed8"  # Muscle B (extensor)
+COL_CO = "#7e22ce"  # co-contraction
+COL_ARTIFACT = "#b91c1c"
+COL_OK = "#15803d"
+KIND_COLOR = {"squeeze_a": COL_A, "squeeze_b": COL_B, "co_contraction": COL_CO, "artifact": COL_ARTIFACT, "calibration": COL_OK, "info": DIM}

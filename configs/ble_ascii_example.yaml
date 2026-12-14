@@ -1,0 +1,6 @@
+# ASCII notifications such as "1234,512,498;1235,515,500" (timestamp,chA,chB per sample)
+characteristic_uuid: 6e400003-b5a0-f393-e0a9-e50e24dcca9e
+sample_rate_hz: 500
+encoding: ascii
+scale_mv: 0.0008
+offset_counts: 2048   # unsigned 12-bit ADC mid-scale
