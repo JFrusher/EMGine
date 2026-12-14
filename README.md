@@ -14,6 +14,31 @@ python -m emgine
 
 Python 3.11+. Tested headless with `QT_QPA_PLATFORM=offscreen`. Linux may need `libegl1`.
 
+## Demo gallery
+
+Regenerate with `QT_QPA_PLATFORM=offscreen python demo/make_gifs.py` (drives the real window headless).
+
+**Overview** - emulated sEMG in, filtered, controlling the hand and wrist
+![overview](docs/gifs/01_overview.gif)
+
+**Calibration** - rest and max squeeze per muscle
+![calibration](docs/gifs/07_calibration.gif)
+
+**Proportional control** - squeeze strength sets hand speed
+![proportional](docs/gifs/02_proportional_control.gif)
+
+**Co-contraction mode switch** - hand open/close <-> wrist rotation
+![mode switch](docs/gifs/03_co_contraction_mode_switch.gif)
+
+**Filter stages** - toggle each stage live and watch what breaks
+![filters](docs/gifs/04_filter_stages.gif)
+
+**Motion artifact rejection** - filters on versus off
+![artifact](docs/gifs/05_artifact_rejection.gif)
+
+**Stage inspector** - one stage at a time
+![inspector](docs/gifs/06_stage_inspector.gif)
+
 ## Demo flow
 
 1. Source `Emulated`, press **Connect / Start**.
