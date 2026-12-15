@@ -1,138 +1,158 @@
+<div align="center">
+
+![EMGine pipeline](docs/gifs/banner.gif)
+
 # EMGine
 
-Live demo of myoelectric control: dual-channel dry sEMG (emulated or BLE) goes through a
-4-stage DSP pipeline, a controller classifies single-muscle squeezes and co-contraction,
-and a prosthetic hand view responds. Scopes show every stage live.
+**A live, hands-on demo of myoelectric prosthetic control.**
+Two channels of muscle signal go through a causal DSP pipeline into a controller that drives a virtual prosthetic hand, with a scope on every stage.
 
-![overview](docs/gifs/01_overview.gif)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
+![PyQt6](https://img.shields.io/badge/GUI-PyQt6-41CD52)
+![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-## What it does
+![EMGine full demo](docs/gifs/00_demo.gif)
 
-| Feature | Where | Demo |
-|---|---|---|
-| Emulated, Manual (keys), BLE and Replay sources | Source box | 10 |
-| 4-stage causal DSP with live per-stage scopes and toggles | Filters tab | 04, 05, 06 |
-| Calibration (rest and max squeeze) | Calibrate | 07 |
-| Velocity-proportional control and co-contraction mode switch | hand view | 02, 03 |
-| Kids / General / Engineer views, grasp challenges | Audience box | 08 |
-| Signal Lab: spectra, waterfall, filter designer, sweep Bode, graphic EQ | Signal Lab button | 09 |
-| Arduino servo and vibration output | Control tab | none (needs hardware) |
-| Recording (CSV and JSON) and replay | Record, Replay source | none |
+<sub>Full walkthrough: calibrate, squeeze A and B, co-contract, notch the hum, then the Signal Lab.</sub>
 
-## Run
+</div>
+
+## Contents
+
+[Why](#why) · [Quickstart](#quickstart) · [How it works](#how-it-works) · [Features](#features) · [Signal Lab](#signal-lab) · [Controls](#controls) · [Hardware](#hardware) · [Status](#status) · [Project layout](#project-layout)
+
+## Why
+
+Surface EMG is noisy: mains hum, baseline drift, motion artifacts and tiny amplitudes all sit between a muscle and a moving hand. EMGine makes that whole chain visible. You can squeeze with a real sensor, or with the A / B / C keys, and watch each filter stage clean the signal until the hand responds. No electrodes needed.
+
+## Quickstart
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
+git clone https://github.com/JFrusher/EMGine.git && cd EMGine
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 python -m emgine
 ```
 
-Python 3.11+. Tested headless with `QT_QPA_PLATFORM=offscreen`. Linux may need `libegl1`.
+Needs Python 3.11+. Linux may need `libegl1`. Press Connect / Start with the Emulated source, then hold **A**, **B** or **C**.
 
-Options: `--kiosk` (unattended exhibit: fullscreen, kids view, manual source, grasp challenges, Esc quits) and `--text-scale 1.5` (bigger interface text; plot labels keep their size).
-Desktop build with PyInstaller: `packaging/build.sh` (untested, builds for the OS it runs on).
+| Option | Effect |
+|---|---|
+| `--kiosk` | Unattended exhibit: fullscreen, Kids view, Manual source, grasp challenges, Esc quits |
+| `--text-scale 1.5` | Bigger interface text; plot labels keep their size |
 
-## No electrodes needed: keyboard and buttons
+## How it works
 
-Every key works whatever has focus, except while you type in a text field.
+```mermaid
+flowchart LR
+    S["Source<br/>Emulated · Manual · BLE · Replay"] --> D
+    subgraph D["EMGPipeline (emgine/dsp.py)"]
+        direction LR
+        H[High-pass] --> N["Notch<br/>50/60 Hz"] --> B["Band-pass<br/>20-450 Hz"] --> E["Rectify +<br/>envelope"]
+    end
+    D --> C[Calibration] --> K[Controller] --> V["Hand view<br/>+ Arduino servos"]
+```
 
-| Source | A | B | C | X |
-|---|---|---|---|---|
-| Manual | hold = squeeze muscle A | hold = squeeze B | hold = both (co-contraction) | - |
-| Emulated | A squeeze (style from the Emulator tab) | B squeeze | co-contraction | motion artifact |
+The controller is the standard two-site, velocity-proportional scheme: muscle A closes the hand, muscle B opens it, and co-contraction switches to wrist rotation. Details in [docs/CONTROL.md](docs/CONTROL.md).
 
-On Manual, activation builds in about 0.12 s and fades in about 0.25 s, so a tap is a short rounded burst and a hold is a sustained squeeze whose effort ripples slowly between 80 and 100 % of the strength setting. The strength slider sets how hard. Pressing A/B/C on Emulated seeds a scripted gesture with its own natural build and fall, at any moment, so you can drive the whole demo by hand. The default calibration matches the synthetic signal, so no calibration is needed.
+## Features
 
-## Audiences
+| Feature | Where |
+|---|---|
+| Emulated, Manual (keys), BLE and Replay sources | Source box |
+| 4-stage causal DSP, live per-stage scopes and toggles | Filters tab |
+| Calibration from rest and max squeeze | Calibrate |
+| Velocity-proportional control, co-contraction mode switch | Hand view |
+| Kids / General / Engineer views and grasp challenges | Audience box |
+| Signal Lab: spectra, waterfall, filter designer, Bode sweep, graphic EQ | Signal Lab button |
+| Arduino servo and vibration output | Control tab |
+| Recording (CSV + JSON) and replay | Record, Replay source |
 
-The Audience box changes what the screen shows: Kids (big hand, plain captions, grasp challenges), General (adds the live scopes, metric cards and the emulator tab) and Engineer (everything: log, recording, calibration, filter controls, Signal Lab).
+### Proportional control and mode switch
 
-## Grasp challenges
+| Squeeze strength sets hand speed | Co-contraction switches hand and wrist |
+|---|---|
+| ![proportional](docs/gifs/02_proportional_control.gif) | ![mode switch](docs/gifs/03_co_contraction_mode_switch.gif) |
 
-Tick Grasp challenges (on by default for Kids). A ball, an egg and a cup of water appear in the hand. The fingers stop at the object; squeezing further is force, shown on the bar (green = the right squeeze). Hold the force inside the green zone to win: the egg breaks if you squeeze too hard, and the cup also needs the wrist twisted (co-contract to switch mode). The grasp force is sent to the board as vibration feedback.
+### Filters, one stage at a time
+
+Toggle each stage live and watch what breaks. Hum, drift and motion artifacts show up the moment a filter is off.
+
+| Filter stages | Motion artifact rejection | Stage inspector |
+|---|---|---|
+| ![filters](docs/gifs/04_filter_stages.gif) | ![artifact](docs/gifs/05_artifact_rejection.gif) | ![inspector](docs/gifs/06_stage_inspector.gif) |
+
+### Calibration
+
+Rest and max squeeze per muscle set the controller thresholds.
+
+![calibration](docs/gifs/07_calibration.gif)
+
+### Audiences and grasp challenges
+
+The Audience box changes what the screen shows: **Kids** (big hand, plain captions, grasp challenges), **General** (adds live scopes, metric cards and the emulator tab) and **Engineer** (everything: log, recording, calibration, filter controls, Signal Lab).
+
+With Grasp challenges on, a ball, an egg and a cup of water appear in the hand. The fingers stop at the object; squeezing further is force, shown on the bar. Hold it in the green zone to win. The egg breaks if you squeeze too hard, and the cup also needs the wrist twisted. Grasp force is sent to the board as vibration feedback.
+
+![kids](docs/gifs/08_kids_grasp_challenge.gif)
 
 ## Signal Lab
 
-Signal Lab (Engineer view) opens a second window that shows what each filter does, live. Input: the live EMG, a demo EMG, a log sweep or white noise.
+Engineer view opens a second window that shows what each filter does, live. Input can be the live EMG, a demo EMG, a log sweep or white noise.
 
-- Stage spectra: live spectrum after every stage with a plain-language explanation. Watch the 50 Hz hum spike vanish at the notch, and rectifying fold the energy down to the envelope.
-- Waterfall: scrolling spectrogram of a chosen stage.
-- Filter designer: the response of the whole chain, with draggable cutoff lines (they retune the live demo too), spectrum before and after, and a measured muscle-to-controller delay.
-- Sweep (Bode): a 1 mV sine sweeps 8-480 Hz; the real measured output after each stage appears as dots on top of the textbook curves, so the filters draw their own Bode plot.
-- Graphic EQ: ten sliders in front of the pipeline. Pull the muscle band down and the envelope goes flat. Display only; it does not drive the hand.
+- **Stage spectra:** live spectrum after every stage with a plain-language note. A grey dashed ghost shows the previous stage, a dotted line marks the hum frequency, and a readout gives the dB change versus the previous stage in the drift (0-5 Hz), hum and muscle (20-450 Hz) bands.
+- **Waterfall:** scrolling spectrogram of a chosen stage.
+- **Filter designer:** response of the whole chain with draggable cutoff lines (they retune the live demo too), spectrum before and after, and a measured muscle-to-controller delay.
+- **Sweep (Bode):** a 1 mV sine sweeps 8-480 Hz; measured output after each stage appears as dots over the textbook curves.
+- **Graphic EQ:** ten sliders in front of the pipeline. Pull the muscle band down and the envelope goes flat. Display only; it does not drive the hand.
 
-## Replaying public recordings
+![Signal Lab](docs/gifs/09_signal_lab.gif)
 
-Source Replay file... plays an EMGine CSV or a Ninapro-style `.mat` (variable `emg`, samples x channels, rate from `frequency`). Pick the two channels in the Ch A / Ch B boxes. Replays are calibrated automatically from their own rest and peak levels (10th and 99th percentile of the envelope). Amplitudes are assumed to be mV; only the ratio matters after calibration. Only tested with a synthetic `.mat`, not with real Ninapro files.
+## Controls
 
-## Demo gallery
+Every key works whatever has focus, except while typing in a text field.
 
-Regenerate with `QT_QPA_PLATFORM=offscreen python demo/make_gifs.py` (drives the real window headless).
+| Source | A | B | C | X |
+|---|---|---|---|---|
+| Manual | hold: squeeze muscle A | hold: squeeze B | hold: both (co-contraction) | none |
+| Emulated | A squeeze (style from the Emulator tab) | B squeeze | co-contraction | motion artifact |
 
-Overview - emulated sEMG in, filtered, controlling the hand and wrist
-![overview](docs/gifs/01_overview.gif)
+On Manual, activation builds in about 0.04 s and fades in about 0.03 s, and the grip moves slowly, so a tap steps the hand and a hold closes it fully in about 2 s. A held squeeze ripples slowly between 80 and 100 % of the strength slider. On Emulated, A/B/C seed a scripted gesture with its own natural build and fall. The default calibration matches the synthetic signal, so none is needed.
 
-Calibration - rest and max squeeze per muscle
-![calibration](docs/gifs/07_calibration.gif)
+![Manual keys](docs/gifs/10_manual_keys.gif)
 
-Proportional control - squeeze strength sets hand speed
-![proportional](docs/gifs/02_proportional_control.gif)
+## Hardware
 
-Co-contraction mode switch - hand open/close <-> wrist rotation
-![mode switch](docs/gifs/03_co_contraction_mode_switch.gif)
+Optional. A two-channel MyoWare build with an ESP32 sketch, BLE input and Arduino servo output are documented in [docs/HARDWARE.md](docs/HARDWARE.md) and [docs/BUILD_SENSOR.md](docs/BUILD_SENSOR.md).
 
-Filter stages - toggle each stage live and watch what breaks
-![filters](docs/gifs/04_filter_stages.gif)
+## Status
 
-Motion artifact rejection - filters on versus off
-![artifact](docs/gifs/05_artifact_rejection.gif)
+| Area | State |
+|---|---|
+| Emulated and Manual sources, DSP, controller, Signal Lab | Covered by the pytest suite and the headless GUI smoke tests |
+| Replay | Tested with a synthetic `.mat`, not real Ninapro files |
+| BLE input, Arduino output | Implemented, untested on hardware |
+| `packaging/build.sh` (PyInstaller) | Untested |
 
-Stage inspector - one stage at a time
-![inspector](docs/gifs/06_stage_inspector.gif)
+Run the tests with `python -m pytest`. The GUI tests run headless with `QT_QPA_PLATFORM=offscreen`. Regenerate the GIFs with `QT_QPA_PLATFORM=offscreen python demo/make_gifs.py`.
 
-Kids view and grasp challenges - no electrodes: ball, crushed egg, gentle egg
-![kids](docs/gifs/08_kids_grasp_challenge.gif)
+## Project layout
 
-Manual keys - hold A, B or C: natural build, ripple and decay, co-contraction mode switch
-![manual](docs/gifs/10_manual_keys.gif)
+| Path | Purpose |
+|---|---|
+| `emgine/dsp.py` | Filter pipeline |
+| `emgine/control.py` | Controller |
+| `emgine/calibration.py` | Rest and max calibration |
+| `emgine/sources/` | Emulated, BLE, Replay sources |
+| `emgine/lab.py` | Signal Lab |
+| `emgine/game.py` | Grasp challenges |
+| `emgine/output.py`, `arduino/` | Servo and vibration output |
+| `emgine/recorder.py` | CSV and JSON recording |
+| `emgine/render.py`, `scopes.py`, `ui.py` | GUI |
+| `docs/` | Control rules, hardware, sensor build |
+| `SPEC.md` | Original specification |
 
-Signal Lab - spectra, notch on/off, waterfall, filter designer, sweep Bode plot, graphic EQ
-![lab](docs/gifs/09_signal_lab.gif)
+## License
 
-## Demo flow
-
-1. Source `Emulated`, press Connect / Start.
-2. Capture Rest && Max Squeeze (emulator plays the presenter; with real hardware follow the prompts).
-3. Emulator tab: squeeze A / B (Proportional, Ramp, Pulse), Co-Contraction, Motion artifact, Auto demo.
-4. Filters tab: switch High-pass / Notch / Band-pass / Smoothing off and watch the traces. Set emulator hum to 60 Hz with the notch at 50 Hz to show a mismatch.
-5. Pause freezes the view only; processing continues. Record writes `recordings/*.csv` + `.json` (events). Source `Replay file...` plays one back.
-
-## Control rules
-
-Standard two-site, velocity-proportional scheme with co-contraction mode switching:
-
-- Muscle A closes the hand, Muscle B opens it. Speed is proportional to squeeze strength.
-- Co-contraction (both muscles above the threshold within the window) switches to wrist rotation. A pronates, B supinates.
-- Co-contraction again switches back to hand open/close. Nothing moves during the co-contraction itself.
-- Squeeze detection uses hysteresis and debounce. The strip under the hand names the active rule.
-
-## Real sensor
-
-A parts list, wiring, ESP32 sketch and BLE config for a two-channel MyoWare build: `docs/BUILD_SENSOR.md` (untested on hardware).
-
-## Physical output (Arduino)
-
-1. Flash `arduino/emgine_servo/emgine_servo.ino` to an Uno/Nano. Servos: grip on pin 9, wrist rotation on pin 10. Tune the angle constants at the top to your linkage first.
-2. In the Control tab pick the serial port and tick Send to servo board. The app sends `G<0-100>,R<0-100>,V<0-100>\n` at about 30 Hz (G = grip, 100 closed; R = rotation, 50 neutral; V = grasp force from the challenges as vibration, drive the motor on pin 11 through a transistor and flyback diode).
-3. If the link drops the servos hold their last position and the vibration motor stops. Errors untick the box and show in the banner.
-
-## BLE hardware
-
-Pick `Bluetooth LE`, edit `configs/ble_default.json` (or a `.yaml`) to match the firmware packet, press Scan, choose the device, Connect.
-Fields: `characteristic_uuid`, `service_uuid` (scan filter), `sample_rate_hz`, `encoding` (binary|ascii), `dtype`, `endianness`, `header_bytes`, `scale_mv`, `offset_counts`.
-Binary packet: `[header][chA, chB] x k`. If connect fails or a packet is malformed, the banner shows the error; the app does not silently switch source.
-
-## Layout
-
-`emgine/dsp.py` pipeline - `control.py` controller - `calibration.py` - `sources/` emulated, BLE, replay - `recorder.py` - `output.py` + `arduino/` - `game.py` grasp challenges - `lab.py` Signal Lab - `render.py`, `scopes.py`, `ui.py` GUI.
-Tests: `python -m pytest`.
+[MIT](LICENSE)

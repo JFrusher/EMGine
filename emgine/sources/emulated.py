@@ -54,11 +54,14 @@ class EmulatedEMGSource(ClockedSource):
         self._sos = signal.butter(4, [20, min(450, 0.9 * cfg.fs / 2)], "bandpass", fs=cfg.fs, output="sos")
         probe = signal.sosfilt(self._sos, np.random.default_rng(0).standard_normal(20000))
         self._gain = 1.0 / probe[2000:].std()  # unit-RMS band-limited noise
+        self._slow = signal.butter(2, 0.8, "lowpass", fs=cfg.fs, output="sos")  # drives baseline wander + hum level drift
+        self._slow_gain = 1.0 / signal.sosfilt(self._slow, np.random.default_rng(0).standard_normal(60000))[10000:].std()
         self._reset_state()
 
     def _reset_state(self) -> None:
         self._rng = np.random.default_rng(self.cfg.seed)
         self._zi = np.zeros((self._sos.shape[0], 2, 2))  # (sections, 2 states, channels)
+        self._zs = np.zeros((self._slow.shape[0], 2, 4))  # slow noise state: 2 wander + 2 hum-level channels
         self._gestures: list[tuple[float, str]] = []
         self._artifacts: list[float] = []
         self._marker_q: list[float] = []
@@ -104,9 +107,13 @@ class EmulatedEMGSource(ClockedSource):
         noise, self._zi = signal.sosfilt(self._sos, self._rng.standard_normal((n, 2)), axis=0, zi=self._zi)
         x = noise * self._gain * c.emg_rms_mv * self._activation(t)
         x += self._rng.normal(0, c.floor_mv, (n, 2))
-        x += c.dc_mv + c.wander_mv * (np.sin(2 * np.pi * 0.3 * t[:, None] + [0.0, 1.7]) + 0.5 * np.sin(2 * np.pi * 0.11 * t[:, None] + [0.5, 2.9]))
-        if self.hum_hz:
-            x += c.hum_mv * np.sin(2 * np.pi * self.hum_hz * t[:, None] + [0.3, 1.1])
+        slow, self._zs = signal.sosfilt(self._slow, self._rng.standard_normal((n, 4)), axis=0, zi=self._zs)
+        slow *= self._slow_gain  # unit-variance random drift: not a clean sine, like real electrode baseline
+        x += c.dc_mv + 0.7 * c.wander_mv * slow[:, :2]
+        if self.hum_hz:  # mains pickup: level wanders, plus odd harmonics from rectified supplies
+            ph = 2 * np.pi * self.hum_hz * t[:, None] + [0.3, 1.1]
+            hum = np.sin(ph) + 0.1 * np.sin(3 * ph + 0.8) + 0.05 * np.sin(2 * ph + 2.0)
+            x += c.hum_mv * np.clip(1 + 0.25 * slow[:, 2:], 0.3, None) * hum
         for t0 in self._artifacts:  # dry-contact motion artifact: low-frequency swing + 5 Hz ringing + small pops
             tau = t - t0
             m = (tau >= 0) & (tau < ARTIFACT_S)

@@ -6,6 +6,7 @@ import os
 import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts"))
 
 from PIL import Image, ImageDraw, ImageFont
 from PyQt6.QtWidgets import QApplication
@@ -42,7 +43,7 @@ class Demo:
         self.w.connect_btn.setText("Disconnect")
         self.w.show()
         self.target = self.w  # the window that gets recorded
-        self.fps = FPS
+        self.fps, self.out_w = FPS, OUT_W
 
     def run(self, sec, caption=None, record=True):
         if caption is not None:
@@ -66,7 +67,7 @@ class Demo:
         full = Image.new("RGB", (pil.width, pil.height + 56))
         full.paste(pil, (0, 0))
         full.paste(bar, (0, pil.height))
-        self.frames.append(full.resize((OUT_W, round(full.height * OUT_W / full.width)), Image.LANCZOS))
+        self.frames.append(full.resize((self.out_w, round(full.height * self.out_w / full.width)), Image.LANCZOS))
 
     def calibrate_silently(self):
         self.run(1, record=False)
@@ -219,7 +220,31 @@ def lab(d):
     lb._set_eq((100, 100, 0, 0, 0, 0, 0, 0, 0, 0)); d.run(6.0, "Kill the muscle band (30-450 Hz): the envelope goes flat, no frequencies, no signal")
 
 
-SCENES = {"01_overview": overview, "02_proportional_control": proportional, "03_co_contraction_mode_switch": mode_switch,
+def demo(d):
+    """Full walkthrough: calibrate, control, mode switch, artifact, hum, Signal Lab."""
+    d.out_w, d.fps = 640, 6
+    w = d.w
+    d.run(1.0, "EMGine: two-channel sEMG to prosthetic hand. First, calibrate")
+    w._calibrate()
+    for sec, text in ((2.1, "Calibrate 1/3  Relax: captures rest level"), (2.5, "Calibrate 2/3  Squeeze Muscle A hard"), (2.7, "Calibrate 3/3  Squeeze Muscle B hard"), (1.2, "Each channel is now scaled to its own 0-100 % range")):
+        d.run(sec, text)
+    w._gesture("a_pulse"); d.run(2.4, "Squeeze A: envelope crosses threshold, hand closes")
+    w._gesture("b_ramp"); d.run(3.4, "Squeeze B: hand opens, speed follows squeeze strength")
+    w._gesture("co_contraction"); d.run(2.6, "A + B together: switch to wrist rotation")
+    w._gesture("a_ramp"); d.run(3.0, "Wrist mode: A rotates the wrist")
+    w._gesture("co_contraction"); d.run(2.4, "Co-contract again: back to hand mode")
+    w._gesture("artifact"); d.run(3.5, "Electrode motion artifact: raw swings wildly, the hand stays still")
+    w.stage_checks["notch_on"].setChecked(False); d.run(3.0, "Notch off: 50 Hz hum leaks into the envelope")
+    w.stage_checks["notch_on"].setChecked(True); d.run(1.5, "Notch on: hum removed")
+    w._open_lab(); lb = w.lab
+    lb.timer.stop(); lb.clock = d.clk; d.target = lb; d.fps = 4
+    d.run(4.0, "Signal Lab: spectrum after every stage, so each filter's job is visible")
+    lb._set(notch_on=False); d.run(2.5, "Notch off: the 50 Hz spike survives every later stage")
+    lb._set(notch_on=True); d.run(2.0, "Notch on: spike cut")
+    lb.tabs.setCurrentIndex(1); d.run(3.5, "Waterfall: squeezes light up 20-450 Hz over time")
+
+
+SCENES = {"00_demo": demo, "01_overview": overview, "02_proportional_control": proportional, "03_co_contraction_mode_switch": mode_switch,
           "04_filter_stages": filters, "05_artifact_rejection": artifact, "06_stage_inspector": inspector, "07_calibration": calibration,
           "08_kids_grasp_challenge": kids, "09_signal_lab": lab, "10_manual_keys": manual}
 
