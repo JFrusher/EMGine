@@ -56,7 +56,7 @@ def _title(stage: str, cfg: PipelineConfig, stacked: bool) -> str:
             return f"Stage 1-2 - High-pass {cfg.hp_hz:g} Hz{off(cfg.hp_on)} + Notch {cfg.notch_hz:g} Hz{off(cfg.notch_on)}"
         return f"Stage 2 - Notch {cfg.notch_hz:g} Hz{off(cfg.notch_on)}"
     if stage == "bp":
-        return f"Stage 3 - Band-pass {cfg.bp_lo_hz:g}–{cfg.bp_hi_eff:g} Hz{off(cfg.bp_on)}"
+        return f"Stage 3 - Band-pass {cfg.bp_lo_hz:g}-{cfg.bp_hi_eff:g} Hz{off(cfg.bp_on)}"
     return f"Stage 4 - Rectify + envelope {cfg.env_hz:g} Hz{'' if cfg.smooth_on else '  [smoothing OFF]'}"
 
 
@@ -74,7 +74,7 @@ class ScopeGrid(QWidget):
         grid.setSpacing(4)
         for col, (text, color) in enumerate((("Muscle A (flexor)", COL_A), ("Muscle B (extensor)", COL_B))):
             hdr = QLabel(text)
-            hdr.setStyleSheet(f"color:{color};font-weight:600")
+            hdr.setStyleSheet(f"color:{color}")
             grid.addWidget(hdr, 0, col)
             for r, stage in enumerate(ROW_STAGES):
                 pw, curve = _plot(color, Y_RANGE[stage])

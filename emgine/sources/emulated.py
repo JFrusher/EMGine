@@ -134,11 +134,15 @@ class ManualEMGSource(EmulatedEMGSource):
     def _reset_state(self) -> None:
         super()._reset_state()
         self._lvl = np.zeros(2)
+        self._ph = self._rng.uniform(0, 2 * np.pi, 2)
 
     def _activation(self, t: np.ndarray) -> np.ndarray:
         up, down = (1 - np.exp(-1 / (self.fs * tau)) for tau in (self.ATTACK_S, self.RELEASE_S))
-        goal, out = np.asarray(self.levels, float), np.empty((len(t), 2))
+        # a held squeeze is never flat: effort ripples slowly between 80 and 100 % of the set level
+        ripple = 0.9 + 0.1 * (np.sin(2 * np.pi * 0.7 * t[:, None] + self._ph) + 0.6 * np.sin(2 * np.pi * 1.9 * t[:, None] + 2 * self._ph)) / 1.6
+        goals, out = np.asarray(self.levels, float) * ripple, np.empty((len(t), 2))
         for i in range(len(t)):
+            goal = goals[i]
             self._lvl = self._lvl + (goal - self._lvl) * np.where(goal > self._lvl, up, down)
             out[i] = self._lvl
         return out
