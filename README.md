@@ -4,6 +4,21 @@ Live demo of myoelectric control: dual-channel dry sEMG (emulated or BLE) goes t
 4-stage DSP pipeline, a controller classifies single-muscle squeezes and co-contraction,
 and a prosthetic hand view responds. Scopes show every stage live.
 
+![overview](docs/gifs/01_overview.gif)
+
+## What it does
+
+| Feature | Where | Demo |
+|---|---|---|
+| Emulated, Manual (keys), BLE and Replay sources | Source box | 10 |
+| 4-stage causal DSP with live per-stage scopes and toggles | Filters tab | 04, 05, 06 |
+| Calibration (rest and max squeeze) | Calibrate | 07 |
+| Velocity-proportional control and co-contraction mode switch | hand view | 02, 03 |
+| Kids / General / Engineer views, grasp challenges | Audience box | 08 |
+| Signal Lab: spectra, waterfall, filter designer, sweep Bode, graphic EQ | Signal Lab button | 09 |
+| Arduino servo and vibration output | Control tab | none (needs hardware) |
+| Recording (CSV and JSON) and replay | Record, Replay source | none |
+
 ## Run
 
 ```bash
@@ -77,6 +92,9 @@ Stage inspector - one stage at a time
 
 Kids view and grasp challenges - no electrodes: ball, crushed egg, gentle egg
 ![kids](docs/gifs/08_kids_grasp_challenge.gif)
+
+Manual keys - hold A, B or C: natural build, ripple and decay, co-contraction mode switch
+![manual](docs/gifs/10_manual_keys.gif)
 
 Signal Lab - spectra, notch on/off, waterfall, filter designer, sweep Bode plot, graphic EQ
 ![lab](docs/gifs/09_signal_lab.gif)
