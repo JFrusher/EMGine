@@ -11,6 +11,7 @@ import numpy as np
 class EMGSource(ABC):
     fs: float
     status: str = "idle"
+    scripted: bool = False  # True: the app can trigger gestures / play the presenter
 
     @abstractmethod
     def start(self) -> None: ...

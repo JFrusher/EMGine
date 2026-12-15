@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import QGridLayout, QLabel, QWidget
 
 from .control import Event
 from .dsp import STAGES, PipelineConfig
-from .theme import BG, COL_A, COL_B, COL_CO, DIM, KIND_COLOR
+from .theme import BG, COL_A, COL_B, COL_CO, DIM, KIND_COLOR, KIND_SYMBOL
 
 pg.setConfigOptions(antialias=False, background=BG, foreground=DIM)
 
@@ -74,7 +74,7 @@ class ScopeGrid(QWidget):
         grid.setSpacing(4)
         for col, (text, color) in enumerate((("Muscle A (flexor)", COL_A), ("Muscle B (extensor)", COL_B))):
             hdr = QLabel(text)
-            hdr.setStyleSheet(f"color:{color};font-weight:600;font-size:14px")
+            hdr.setStyleSheet(f"color:{color};font-weight:600")
             grid.addWidget(hdr, 0, col)
             for r, stage in enumerate(ROW_STAGES):
                 pw, curve = _plot(color, Y_RANGE[stage])
@@ -138,10 +138,10 @@ class Timeline(pg.PlotWidget):
         pi.setXRange(-window_s, 0, padding=0)
         pi.getAxis("left").setWidth(48)
         pi.setTitle("Control timeline: activation (% of calibrated max), markers = events", size="10pt", color=DIM)
-        self.co = pi.plot(pen=pg.mkPen(COL_CO, width=1), fillLevel=0, brush=pg.mkBrush(126, 34, 206, 40))
+        self.co = pi.plot(pen=pg.mkPen(COL_CO, width=1), fillLevel=0, brush=pg.mkBrush(204, 121, 167, 60))
         self.a = pi.plot(pen=pg.mkPen(COL_A, width=2))
         self.b = pi.plot(pen=pg.mkPen(COL_B, width=2))
-        self.marks = pg.ScatterPlotItem(size=13, symbol="t", pen=pg.mkPen(BG))
+        self.marks = pg.ScatterPlotItem(size=13)
         pi.addItem(self.marks)
         for y in (100,):
             pi.addLine(y=y, pen=pg.mkPen(DIM, style=pg.QtCore.Qt.PenStyle.DashLine, width=1))
@@ -155,5 +155,7 @@ class Timeline(pg.PlotWidget):
         recent = [e for e in events if now - e.t <= self.window_s and e.kind != "info"]
         self.marks.setData(
             x=[e.t - now for e in recent], y=[112] * len(recent),
+            symbol=[KIND_SYMBOL[e.kind] for e in recent],
             brush=[pg.mkBrush(KIND_COLOR[e.kind]) for e in recent],
+            pen=[pg.mkPen(KIND_COLOR[e.kind], width=2) for e in recent],
         )

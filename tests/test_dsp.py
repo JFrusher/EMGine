@@ -89,3 +89,26 @@ def test_no_startup_transient_on_dc_offset_input():
     """Filters start in steady state for x[0]: a constant input must give ~0 out of every stage."""
     out = EMGPipeline().process(np.column_stack([np.full(500, 0.4), np.full(500, -0.7)]))
     assert np.abs(out.hp).max() < 1e-9 and np.abs(out.bp).max() < 1e-9 and out.env.max() < 1e-9
+
+
+def test_response_matches_filter_behaviour_and_respects_toggles():
+    from dataclasses import replace
+
+    from emgine.dsp import PipelineConfig, response
+
+    f = np.array([5.0, 50.0, 100.0])
+    r = response(PipelineConfig(), f)["bp"]
+    assert r[0] < 0.03 and r[1] < 0.1 and 0.9 < r[2] < 1.1  # drift and 50 Hz hum removed, muscle band kept
+    assert response(replace(PipelineConfig(), notch_on=False), f)["bp"][1] > 0.5  # without the notch the hum passes
+    assert (response(replace(PipelineConfig(), hp_on=False, notch_on=False, bp_on=False), f)["bp"] == 1).all()
+
+
+def test_latency_tracks_envelope_cutoff_and_smoothing_toggle():
+    from dataclasses import replace
+
+    from emgine.dsp import PipelineConfig, latency_ms
+
+    cfg = PipelineConfig()
+    assert 15 < latency_ms(cfg) < 80
+    assert latency_ms(replace(cfg, env_hz=4)) > latency_ms(cfg) > latency_ms(replace(cfg, env_hz=15))
+    assert latency_ms(replace(cfg, smooth_on=False)) < 10

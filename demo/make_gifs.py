@@ -11,7 +11,8 @@ from PIL import Image, ImageDraw, ImageFont
 from PyQt6.QtWidgets import QApplication
 
 from emgine import ui
-from emgine.sources import EmulatedEMGSource
+from emgine.lab import INPUTS
+from emgine.sources import EmulatedEMGSource, EmulatorConfig, ManualEMGSource
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "docs", "gifs")
 FPS, TICK = 8, 0.02  # capture rate; simulated tick (50 Hz)
@@ -40,20 +41,25 @@ class Demo:
         self.w._set_emulator_enabled(True)
         self.w.connect_btn.setText("Disconnect")
         self.w.show()
+        self.target = self.w  # the window that gets recorded
+        self.fps = FPS
 
     def run(self, sec, caption=None, record=True):
         if caption is not None:
             self.caption = caption
-        n_cap = round(1 / (FPS * TICK))
+        n_cap = round(1 / (self.fps * TICK))
         for i in range(round(sec / TICK)):
             self.clk.t += TICK
             self.w._tick()
+            if self.w.lab:
+                self.w.lab._tick()
             if record and i % n_cap == 0:
                 self.app.processEvents()
                 self._grab()
 
     def _grab(self):
-        img = self.w.grab().toImage().convertToFormat(self.w.grab().toImage().Format.Format_RGBA8888)
+        img = self.target.grab().toImage()
+        img = img.convertToFormat(img.Format.Format_RGBA8888)
         pil = Image.frombuffer("RGBA", (img.width(), img.height()), bytes(img.constBits().asarray(img.sizeInBytes())), "raw", "RGBA", 0, 1).convert("RGB")
         bar = Image.new("RGB", (pil.width, 56), "#1f2328")
         ImageDraw.Draw(bar).text((24, 12), self.caption, fill="white", font=FONT)
@@ -71,7 +77,7 @@ class Demo:
     def save(self, name):
         path = os.path.join(OUT, name + ".gif")
         pal = [f.quantize(64, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for f in self.frames]
-        pal[0].save(path, save_all=True, append_images=pal[1:], duration=int(1000 / FPS), loop=0, optimize=True)
+        pal[0].save(path, save_all=True, append_images=pal[1:], duration=int(1000 / self.fps), loop=0, optimize=True)
         print(f"{name}.gif  {len(self.frames)} frames  {os.path.getsize(path) / 1e6:.1f} MB")
         self.w.close()
 
@@ -147,8 +153,56 @@ def calibration(d):
     d.run(1.8, "Done: activation is now 0-100 % of each muscle's own range")
 
 
+def kids(d):
+    w = d.w
+    w.source.stop()
+    w.source = ManualEMGSource(EmulatorConfig(seed=3), clock=d.clk)
+    w.source.start()
+    w._build_chain(1000.0)
+    w.source_box.setCurrentText(ui.SOURCES[1])
+    w.audience_box.setCurrentText("Kids")
+    d.run(1.5, "Kids view, no electrodes needed: hold the A key (or button) to squeeze muscle A")
+    w.strength.setValue(80); w._hold(0, True); d.run(0.8, "Squeeze A: the hand closes on the ball"); w._hold(0, False)
+    d.run(2.4, "Keep just the right force for 2 seconds")
+    assert w.game.score == 1, w._gs
+    w._hold(1, True); d.run(2.0, "Squeeze B opens the hand. Next: a fragile egg"); w._hold(1, False)
+    d.run(1.0)  # pause: B fading while A rises would count as co-contraction
+    w.strength.setValue(100); w._hold(0, True); d.run(0.8, "Squeeze too hard..."); w._hold(0, False)
+    d.run(1.5, "The egg is crushed! Open the hand and try again")
+    assert w._gs.crushed
+    w._hold(1, True); d.run(2.2, "Open the hand"); w._hold(1, False)
+    d.run(1.0)
+    w.strength.setValue(70); w._hold(0, True); d.run(0.6, "This time squeeze gently"); w._hold(0, False)
+    d.run(2.6, "Green zone: the egg survives. The force is also sent to a vibration motor")
+    assert w.game.score == 2, w._gs
+
+
+def lab(d):
+    w = d.w
+    w._auto_demo()
+    w._open_lab()
+    lb = w.lab
+    lb.timer.stop()
+    lb.clock = d.clk
+    d.target = lb
+    d.fps = 4  # spectra change slowly; keeps the file small
+    d.run(5.0, "Signal Lab: live spectrum after every filter stage. Raw = muscle band + a 50 Hz hum spike")
+    lb._set(notch_on=False); d.run(3.0, "Notch OFF: the hum spike now passes through every later stage")
+    lb._set(notch_on=True); d.run(2.0, "Notch back ON: the spike is cut")
+    lb.tabs.setCurrentIndex(1); d.run(4.0, "Waterfall: a squeeze lights up 20-450 Hz, the hum is the bright line at 50 Hz")
+    lb.tabs.setCurrentIndex(2); d.run(2.5, "Filter designer: response of the whole chain and the measured delay")
+    lb._set(env_hz=3.0); d.run(2.5, "Smoother envelope (3 Hz): steadier, but the delay grows. Lines drag live too")
+    lb._set(env_hz=8.0)
+    lb.tabs.setCurrentIndex(3); d.run(14.0, record=False)
+    d.run(6.0, "Sweep: a 1 mV sine rises 8-480 Hz. The dots are measured, the lines are theory")
+    lb.input_box.setCurrentText(INPUTS[1]); lb.tabs.setCurrentIndex(4)
+    d.run(4.0, "Graphic EQ: normal envelope (grey) and the EQ'd one (colour) while muscle bursts arrive")
+    lb._set_eq((100, 100, 0, 0, 0, 0, 0, 0, 0, 0)); d.run(6.0, "Kill the muscle band (30-450 Hz): the envelope goes flat, no frequencies, no signal")
+
+
 SCENES = {"01_overview": overview, "02_proportional_control": proportional, "03_co_contraction_mode_switch": mode_switch,
-          "04_filter_stages": filters, "05_artifact_rejection": artifact, "06_stage_inspector": inspector, "07_calibration": calibration}
+          "04_filter_stages": filters, "05_artifact_rejection": artifact, "06_stage_inspector": inspector, "07_calibration": calibration,
+          "08_kids_grasp_challenge": kids, "09_signal_lab": lab}
 
 if __name__ == "__main__":
     app = QApplication([])

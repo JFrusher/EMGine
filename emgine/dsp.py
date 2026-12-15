@@ -125,3 +125,29 @@ class EMGPipeline:
         rect = np.abs(y3)
         smooth = np.maximum(st["env"].run(rect), 0.0)
         return StageOutputs(x, y1, y2, y3, smooth if c.smooth_on else rect)
+
+
+def response(cfg: PipelineConfig, freqs: np.ndarray) -> dict[str, np.ndarray]:
+    """Linear gain of the signal after each filter stage (cumulative; a bypassed stage passes through)."""
+    d, g, out = _design(cfg), np.ones(len(freqs)), {}
+    for k, on in (("hp", cfg.hp_on), ("notch", cfg.notch_on), ("bp", cfg.bp_on)):
+        if on:
+            g = g * np.abs(signal.sosfreqz(d[k], worN=freqs, fs=cfg.fs)[1])
+        out[k] = g
+    return out
+
+
+def latency_ms(cfg: PipelineConfig) -> float:
+    """Muscle-to-controller delay: time for the envelope to reach 50 % of its settled value after a
+    sine burst (at the band-pass centre frequency) switches on. Measured by running the real pipeline."""
+    fs, f = cfg.fs, float(np.sqrt(cfg.bp_lo_hz * cfg.bp_hi_eff))
+    t = np.arange(int(2 * fs)) / fs
+    x = np.where(t >= 1.0, np.sin(2 * np.pi * f * t), 0.0)
+    env = EMGPipeline(cfg).process(np.column_stack([x, x])).env[:, 0]
+    final = env[-int(0.25 * fs):].mean()
+    return 1000 * float(np.argmax(env[int(fs):] >= 0.5 * final)) / fs
+
+
+def gain_at(y: np.ndarray, phase: np.ndarray) -> float:
+    """Lock-in detector: amplitude of the part of ``y`` that follows ``phase`` (rad)."""
+    return float(2 * np.abs(np.mean(y * np.exp(-1j * phase))))

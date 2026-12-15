@@ -15,11 +15,14 @@ from PyQt6.QtGui import QColor, QFont, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
 
 from .control import ControlOutput, ProstheticController
-from .theme import BG, COL_A, COL_B, COL_CO, DIM, EDGE, FG, PANEL
+from .game import GameState
+from .theme import BG, COL_A, COL_B, COL_CO, COL_OK, DIM, EDGE, FG, PANEL
 
 
 class ProstheticRenderer(Protocol):
-    def set_state(self, state: ControlOutput) -> None: ...
+    def set_state(self, state: ControlOutput, game: GameState | None = None) -> None: ...
+
+    def set_simple(self, on: bool) -> None: ...
 
 
 # ---------------------------------------------------------------- meshes
@@ -69,6 +72,8 @@ FINGERS = (
 CURL = (math.radians(85), math.radians(100), math.radians(65))  # MCP, PIP, DIP at full grip
 THUMB_LEN, THUMB_R = (30, 26, 21), (12.5, 10.5, 9.0, 7.4)
 SOCKET_X0 = -120.0
+OBJ_POS = np.array([112.0, -55.0, 8.0])  # grasp zone in the hand frame, under the curled fingers
+CRUSHED = (168, 78, 70)
 CAM_YAW, CAM_PITCH = math.radians(-30), math.radians(24)
 LIGHT = np.array([-0.45, 0.65, 0.62]) / np.linalg.norm([-0.45, 0.65, 0.62])
 VIEW = _rx(CAM_PITCH) @ _ry(CAM_YAW)
@@ -85,13 +90,22 @@ class Scene:
         self.thumb = [capsule(L, THUMB_R[i], THUMB_R[i + 1], flat=0.9) for i, L in enumerate(THUMB_LEN)]
         nail = Mesh([(-4 * math.cos(t) * 1.0 + 0, 3.6 * math.sin(t)) for t in np.linspace(math.pi, 0, 7)], NAIL, 10, flat=0.3)
         self.nail = nail
+        # graspable objects: (mesh, orientation in the hand frame). Meshes revolve about x.
+        ball = [(28 * math.cos(t), 28 * math.sin(t)) for t in np.linspace(math.pi, 0, 13)]
+        egg = [(36 * math.cos(t), 25 * math.sin(t) * (1 + 0.15 * math.cos(t))) for t in np.linspace(math.pi, 0, 13)]
+        cup = [(-36, 0), (-36, 22), (0, 25), (36, 28), (36, 0)]
+        self.objects = {
+            "ball": (Mesh(ball, (86, 180, 233), 16), np.eye(3)),
+            "egg": (Mesh(egg, (246, 240, 226), 16), _ry(math.pi / 2)),
+            "cup": (Mesh(cup, (0, 158, 115), 16), _rz(math.pi / 2)),
+        }
         # electrode pads on the socket: B dorsal (top), A on the camera-facing side
         ang = np.degrees(np.arctan2(self.socket.centre[:, 2], self.socket.centre[:, 1]))
         x = self.socket.centre[:, 0]
         self._pad_b = (np.abs(ang - 5) < 24) & (x > -92) & (x < -40)
         self._pad_a = (np.abs(ang - 100) < 24) & (x > -92) & (x < -40)
 
-    def faces(self, grip: float, rotation: float, act_a: float, act_b: float, scale: float, cx: float, cy: float):
+    def faces(self, grip: float, rotation: float, act_a: float, act_b: float, scale: float, cx: float, cy: float, obj: tuple[str, bool] | None = None):
         """-> (polys (K,4,2) screen px, colors (K,3) 0..255), back-to-front, back faces culled."""
         roll = _rx(rotation * math.radians(85))
         parts: list[tuple[Mesh, np.ndarray, np.ndarray, np.ndarray | None]] = []
@@ -115,6 +129,9 @@ class Scene:
                 R = R @ _ry(math.radians(28 * grip)) @ _rz(math.radians(-16 * grip))
             parts.append((m, R, t, None))
             t = t + R @ np.array([L, 0, 0])
+        if obj:  # (kind, crushed): carried by the wrist like anything in the palm
+            m, Ro = self.objects[obj[0]]
+            parts.append((m, roll @ Ro, roll @ OBJ_POS, np.tile(CRUSHED, (len(m.f), 1)) if obj[1] else None))
         P, N, C = [], [], []
         for m, R, t, col in parts:
             P.append((m.v @ R.T + t)[m.f])
@@ -139,12 +156,19 @@ class HandWidget(QWidget):
         self.setMinimumSize(420, 300)
         self._scene = Scene()
         self._s = ProstheticController().snapshot()
+        self._g: GameState | None = None
+        self._simple = False
         self._key: tuple | None = None
 
-    def set_state(self, state: ControlOutput) -> None:
-        key = (round(state.grip, 3), round(state.rotation, 3), round(state.act[0], 2), round(state.act[1], 2), state.rotate_mode, state.co_active, state.rule, state.active)
+    def set_simple(self, on: bool) -> None:
+        """Plain-language captions, no numbers (kids / general audience)."""
+        self._simple, self._key = on, None
+
+    def set_state(self, state: ControlOutput, game: GameState | None = None) -> None:
+        g = game and (round(game.force, 2), round(game.visual_grip, 3), game.crushed, round(game.progress, 2), game.score, game.hint, game.challenge.kind)
+        key = (round(state.grip, 3), round(state.rotation, 3), round(state.act[0], 2), round(state.act[1], 2), state.rotate_mode, state.co_active, state.rule, state.active, g)
         if key != self._key:  # idle frames cost nothing
-            self._key, self._s = key, state
+            self._key, self._s, self._g = key, state, game
             self.update()
 
     def paintEvent(self, _) -> None:
@@ -168,7 +192,8 @@ class HandWidget(QWidget):
         p.setFont(f)
 
     def _hand(self, p: QPainter, s: ControlOutput) -> None:
-        poly, rgb = self._scene.faces(s.grip, s.rotation, s.act[0], s.act[1], 2.1, 305, 215)
+        g = self._g
+        poly, rgb = self._scene.faces(g.visual_grip if g else s.grip, s.rotation, s.act[0], s.act[1], 2.1, 305, 215, (g.challenge.kind, g.crushed) if g else None)
         for q, c in zip(poly.tolist(), rgb.astype(int).tolist()):
             col = QColor(*c)
             p.setPen(QPen(col, 0.8))
@@ -193,12 +218,18 @@ class HandWidget(QWidget):
             p.setPen(QPen(QColor(COL_CO if on else EDGE), 2))
             p.setBrush(c)
             p.drawRoundedRect(rect, 3, 3)
-            p.setPen(QColor("#ffffff" if on else DIM))
+            p.setPen(QColor(FG if on else DIM))
             self._font(p, 22, True)
             p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
 
         badge(QRectF(620, 20, 260, 48), "Hand open / close", not s.rotate_mode)
         badge(QRectF(620, 78, 260, 48), "Wrist rotation", s.rotate_mode)
+        if self._g:
+            p.setPen(QColor(FG))
+            self._font(p, 22, True)
+            p.drawText(QRectF(620, 136, 260, 32), Qt.AlignmentFlag.AlignLeft, f"{self._g.challenge.name}   Score {self._g.score}")
+        if self._simple:
+            return
         p.setPen(QColor(DIM))
         self._font(p, 18)
         p.drawText(QRectF(20, 20, 560, 28), Qt.AlignmentFlag.AlignLeft, "Co-contraction: " + ("detected" if s.co_active else "none") + "  (toggles mode)")
@@ -217,7 +248,34 @@ class HandWidget(QWidget):
         p.drawRect(QRectF(20, 495, 8, 70))
         p.setPen(QColor(FG))
         self._font(p, 24)
-        p.drawText(QRectF(48, 495, 820, 70), Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap, s.rule)
+        g = self._g
+        text = g.hint if g else s.rule_simple if self._simple else s.rule
+        p.drawText(QRectF(48, 495, 520 if g else 820, 70), Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap, text)
+        if g:
+            self._force_bar(p, g)
+
+    def _force_bar(self, p: QPainter, g: GameState) -> None:
+        c, x, w = g.challenge, 600.0, 260.0
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(EDGE))
+        p.drawRect(QRectF(x, 515, w, 16))
+        zone = QColor(COL_OK)
+        zone.setAlpha(110)
+        p.setBrush(zone)
+        p.drawRect(QRectF(x + w * c.force_lo, 515, w * (c.force_hi - c.force_lo), 16))
+        p.setBrush(QColor(FG))
+        p.drawRect(QRectF(x, 520, max(2.0, w * g.force), 6))
+        if c.crush is not None:
+            p.setPen(QPen(QColor(COL_A), 3))
+            p.drawLine(QPointF(x + w * c.crush, 511), QPointF(x + w * c.crush, 535))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(EDGE))
+        p.drawRect(QRectF(x, 543, w, 8))
+        p.setBrush(QColor(COL_B))
+        p.drawRect(QRectF(x, 543, w * g.progress, 8))
+        p.setPen(QColor(DIM))
+        self._font(p, 14)
+        p.drawText(QRectF(x, 553, w, 16), Qt.AlignmentFlag.AlignLeft, "green = right squeeze" + ("  |  line = breaks" if c.crush is not None else ""))
 
 
 W, H = 900, 580

@@ -26,3 +26,11 @@ def test_pads_brighten_with_activation():
     _, lo = sc.faces(0, 0, 0.0, 0.0, 2.0, 0, 0)
     _, hi = sc.faces(0, 0, 1.0, 1.0, 2.0, 0, 0)
     assert not np.allclose(lo, hi)
+
+
+def test_held_object_is_drawn_and_crushed_one_is_recoloured():
+    sc = Scene()
+    none, _ = sc.faces(0.5, 0.0, 0, 0, 2.0, 0, 0)
+    held, c1 = sc.faces(0.5, 0.0, 0, 0, 2.0, 0, 0, ("ball", False))
+    _, c2 = sc.faces(0.5, 0.0, 0, 0, 2.0, 0, 0, ("ball", True))
+    assert len(held) > len(none) and not np.allclose(c1, c2)
