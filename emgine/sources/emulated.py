@@ -125,7 +125,7 @@ class ManualEMGSource(EmulatedEMGSource):
     """
 
     scripted = False
-    ATTACK_S, RELEASE_S = 0.12, 0.25
+    ATTACK_S, RELEASE_S = 0.04, 0.03  # short so a tap lasts about as long as the press
 
     def __init__(self, cfg: EmulatorConfig = EmulatorConfig(), clock=None) -> None:
         super().__init__(cfg, clock)

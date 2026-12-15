@@ -14,6 +14,8 @@ from PyQt6.QtWidgets import (
 
 from .calibration import Calibration, Calibrator
 from .control import ControlConfig, Event, ProstheticController
+
+MANUAL_RATE = 0.5  # grip travel/s at full drive in Manual mode: tap = small step, hold = ~2 s full travel
 from .dsp import SETTLE_S, EMGPipeline, PipelineConfig
 from .game import Game
 from .lab import SignalLab
@@ -39,7 +41,7 @@ AUDIENCES = {
 }
 BANNER_HINT = {
     "Emulated": "Streaming (emulated). Keys: A / B squeeze, C co-contraction, X artifact. Or use the Emulator tab / Auto demo.",
-    "Manual (buttons / keys)": "Hold keys A / B (or the buttons) to squeeze: tap = short burst, hold = sustained. C = both muscles = switch hand / wrist.",
+    "Manual (buttons / keys)": "Hold keys A / B (or the buttons) to squeeze: tap = small step, hold = keeps moving. C = both muscles = switch hand / wrist.",
     "Bluetooth LE": "Connecting to BLE device… then calibrate rest & max squeeze.",
     "Replay file…": "Replaying the recording (calibrated automatically from its own rest and peak levels).",
 }
@@ -383,6 +385,8 @@ class MainWindow(QMainWindow):
             return
         kind = self.source_box.currentText()
         calib = Calibration.default()
+        manual = kind == SOURCES[1]
+        self.controller.cfg = replace(self.controller.cfg, rate=MANUAL_RATE if manual else ControlConfig().rate)
         try:
             if kind == SOURCES[0]:
                 src: EMGSource = EmulatedEMGSource()
