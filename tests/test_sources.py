@@ -228,3 +228,15 @@ def test_manual_tap_builds_and_falls_naturally():
         lvl.append(src._lvl[0])
     assert 0.3 < max(lvl) < 0.7  # rounded burst, not a square pulse
     assert lvl[-1] < 0.5 * max(lvl)  # and it fades
+
+
+def test_held_manual_squeeze_builds_then_ripples_instead_of_a_flat_plateau():
+    from emgine.sources import ManualEMGSource
+
+    src = ManualEMGSource()
+    src._reset_state()
+    src.levels[0] = 1.0
+    lvl = src._activation(np.arange(3000) / src.fs)[:, 0]
+    held = lvl[1000:]
+    assert lvl[0] < 0.1 and held.min() > 0.7  # builds up, stays on
+    assert held.max() - held.min() > 0.05  # but never sits flat

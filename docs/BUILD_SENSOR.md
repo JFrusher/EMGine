@@ -1,13 +1,13 @@
 # Build a real two-channel sensor (about 30 GBP)
 
-**Status: untested here.** The BLE packet decoding is unit tested; this wiring and sketch have never been run on hardware. Treat it as a starting point.
+Status: untested here. The BLE packet decoding is unit tested; this wiring and sketch have never been run on hardware. Treat it as a starting point.
 
 ## Parts
 
-- 2 x MyoWare 2.0 muscle sensor (or any EMG board with a **raw, unrectified** output) and 2 x its power shield / cable shield if you use cables.
+- 2 x MyoWare 2.0 muscle sensor (or any EMG board with a raw, unrectified output) and 2 x its power shield / cable shield if you use cables.
 - 1 x ESP32 dev board (3.3 V, 12-bit ADC, BLE).
 - 6 x snap-on gel electrodes (3 per sensor: two over the muscle belly, one reference on a bony spot), or the MyoWare dry-electrode pads.
-- A phone power bank. **Run from a battery or power bank, never from a laptop USB port that is also connected to mains, when electrodes are on a person.**
+- A phone power bank. Run from a battery or power bank, never from a laptop USB port that is also connected to mains, when electrodes are on a person.
 
 ## Wiring
 
@@ -15,10 +15,10 @@
 |---|---|
 | +Vs (A and B) | 3V3 |
 | GND (A and B) | GND |
-| **RAW** (A) | GPIO 34 |
-| **RAW** (B) | GPIO 35 |
+| RAW (A) | GPIO 34 |
+| RAW (B) | GPIO 35 |
 
-Use the **RAW** pin, not ENV: the app does its own rectifying and smoothing, and ENV is already smoothed. RAW idles at about Vs/2, which reads about 2048 on the 12-bit ADC (the config subtracts it).
+Use the RAW pin, not ENV: the app does its own rectifying and smoothing, and ENV is already smoothed. RAW idles at about Vs/2, which reads about 2048 on the 12-bit ADC (the config subtracts it).
 
 ## Firmware (ESP32 Arduino core)
 
@@ -70,9 +70,9 @@ void loop() {
 ## Use it
 
 1. Skin: clean with an alcohol wipe, let it dry. Electrodes on the forearm: sensor A over the flexor side (palm side), sensor B over the extensor side (back of the forearm), each pair along the muscle, reference on the elbow bone.
-2. In the app: source **Bluetooth LE**, protocol file `configs/ble_esp32_myoware.json`, **Scan**, pick `EMGine-sensor`, **Connect / Start**.
-3. **Capture Rest & Max Squeeze** and follow the prompts. Calibration is required: `scale_mv` in the config is only a display scale until you do.
-4. Check the filters with the **Signal Lab**: the raw spectrum should show a muscle band (20-450 Hz) when you squeeze, and a hum spike you can notch out. If the band is flat while you squeeze, the electrodes are not making contact.
+2. In the app: source Bluetooth LE, protocol file `configs/ble_esp32_myoware.json`, Scan, pick `EMGine-sensor`, Connect / Start.
+3. Capture Rest & Max Squeeze and follow the prompts. Calibration is required: `scale_mv` in the config is only a display scale until you do.
+4. Check the filters with the Signal Lab: the raw spectrum should show a muscle band (20-450 Hz) when you squeeze, and a hum spike you can notch out. If the band is flat while you squeeze, the electrodes are not making contact.
 
 ## Known limits
 

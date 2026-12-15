@@ -106,10 +106,10 @@ def mode_switch(d):
     d.calibrate_silently()
     d.run(1.0, "Standard two-site scheme: co-contraction switches the controlled joint")
     d.w._gesture("a_ramp"); d.run(2.8, "Hand mode: A closes the hand")
-    d.w._gesture("co_contraction"); d.run(2.4, "Co-contraction detected -> WRIST ROTATION mode")
+    d.w._gesture("co_contraction"); d.run(2.4, "Co-contraction detected: wrist rotation mode")
     d.w._gesture("a_ramp"); d.run(3.0, "Wrist mode: A pronates")
     d.w._gesture("b_ramp"); d.run(3.2, "Wrist mode: B supinates")
-    d.w._gesture("co_contraction"); d.run(2.4, "Co-contraction again -> back to HAND mode")
+    d.w._gesture("co_contraction"); d.run(2.4, "Co-contraction again: back to hand mode")
     d.w._gesture("b_ramp"); d.run(3.0, "B opens the hand again")
 
 
@@ -177,6 +177,25 @@ def kids(d):
     assert w.game.score == 2, w._gs
 
 
+def manual(d):
+    w = d.w
+    w.source.stop()
+    w.source = ManualEMGSource(EmulatorConfig(seed=5), clock=d.clk)
+    w.source.start()
+    w._build_chain(1000.0)
+    w.source_box.setCurrentText(ui.SOURCES[1])
+    w.audience_box.setCurrentText("General")
+    d.run(1.5, "No electrodes: hold a key to seed a muscle. A = muscle A, B = muscle B, C = both")
+    w._hold(0, True); d.run(3.0, "Hold A: activation builds, then ripples like a real sustained squeeze"); w._hold(0, False)
+    d.run(2.0, "Release: it decays naturally, the hand keeps its position")
+    w._hold(1, True); d.run(2.0, "Hold B: the hand opens"); w._hold(1, False)
+    d.run(1.0)
+    w._hold(2, True); d.run(0.6, "Hold C: both muscles together"); w._hold(2, False)
+    d.run(1.6, "Co-contraction switches to wrist rotation")
+    w._hold(0, True); d.run(2.0, "Hold A: the wrist twists"); w._hold(0, False)
+    d.run(1.5)
+
+
 def lab(d):
     w = d.w
     w._auto_demo()
@@ -202,7 +221,7 @@ def lab(d):
 
 SCENES = {"01_overview": overview, "02_proportional_control": proportional, "03_co_contraction_mode_switch": mode_switch,
           "04_filter_stages": filters, "05_artifact_rejection": artifact, "06_stage_inspector": inspector, "07_calibration": calibration,
-          "08_kids_grasp_challenge": kids, "09_signal_lab": lab}
+          "08_kids_grasp_challenge": kids, "09_signal_lab": lab, "10_manual_keys": manual}
 
 if __name__ == "__main__":
     app = QApplication([])

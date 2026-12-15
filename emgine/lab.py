@@ -184,7 +184,6 @@ class SignalLab(QMainWindow):
         row.addWidget(self.dz_notch)
         col.addLayout(row)
         self.latency = QLabel()
-        self.latency.setStyleSheet("font-weight:700;")
         col.addWidget(self.latency)
         self.dz_resp = _pw("Filter response of the whole chain (dB). Drag the lines: the live demo retunes with you.", (-60, 6), "gain (dB)")
         self.dz_resp_curve = self.dz_resp.plot(pen=pg.mkPen(COL_CO, width=2))

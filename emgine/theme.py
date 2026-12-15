@@ -10,4 +10,4 @@ COL_CO = "#CC79A7"  # co-contraction: reddish purple
 COL_ARTIFACT = "#b91c1c"
 COL_OK = "#15803d"
 KIND_COLOR = {"squeeze_a": COL_A, "squeeze_b": COL_B, "co_contraction": COL_CO, "artifact": COL_ARTIFACT, "calibration": COL_OK, "info": DIM}
-KIND_SYMBOL = {"squeeze_a": "o", "squeeze_b": "s", "co_contraction": "d", "artifact": "x", "calibration": "star", "info": "t"}
+KIND_SYMBOL = {"squeeze_a": "o", "squeeze_b": "s", "co_contraction": "d", "artifact": "x", "calibration": "+", "info": "t"}

@@ -103,7 +103,7 @@ class MainWindow(QMainWindow):
         QApplication.instance().installEventFilter(self)
 
     def _banner_color(self, color: str) -> None:
-        self.banner.setStyleSheet(f"font-weight:600; color:{color}; padding:2px 4px;")
+        self.banner.setStyleSheet(f"color:{color}; padding:2px 4px;")
 
     # ---------- construction ----------
     def _build_ui(self) -> None:
@@ -215,7 +215,7 @@ class MainWindow(QMainWindow):
             f = b.font()
             f.setPointSizeF(f.pointSizeF() * 1.5)
             b.setFont(f)
-            b.setStyleSheet(f"QPushButton {{ border:3px solid {color}; font-weight:700; }} QPushButton:pressed {{ background:{color}; color:{BG}; }}")
+            b.setStyleSheet(f"QPushButton {{ border:1px solid {color}; }} QPushButton:pressed {{ background:{color}; color:{BG}; }}")
             b.pressed.connect(lambda i=i: self._hold(i, True))
             b.released.connect(lambda i=i: self._hold(i, False))
             self.hold_btns.append(b)
@@ -368,8 +368,8 @@ class MainWindow(QMainWindow):
     def _on_scan(self, found: list) -> None:
         self.dev_box.clear()
         for name, addr in found:
-            self.dev_box.addItem(f"{name} — {addr}", addr)
-        self.banner.setText(f"Found {len(found)} BLE device(s)." if found else "No BLE devices found — check the sensor is on, or use Emulated.")
+            self.dev_box.addItem(f"{name} ({addr})", addr)
+        self.banner.setText(f"Found {len(found)} BLE device(s)." if found else "No BLE devices found. Check the sensor is on, or use Emulated.")
 
     def _ble_address(self) -> str:
         i = self.dev_box.currentIndex()
@@ -486,7 +486,7 @@ class MainWindow(QMainWindow):
                 self._error("connect a source before recording")
                 return
             self.recorder = Recorder("recordings", self.source.fs, self.pcfg, self.calib)
-            self._log(Event(self.controller.t, "info", f"Recording → {self.recorder.csv_path}"))
+            self._log(Event(self.controller.t, "info", f"Recording to {self.recorder.csv_path}"))
         elif self.recorder:
             path = self.recorder.close(self.events)
             self.recorder = None
@@ -548,8 +548,8 @@ class MainWindow(QMainWindow):
             self._error(e)
             return
         st = self.source.status
-        self.status.setStyleSheet(f"color:{COL_OK if st == 'streaming' else COL_ARTIFACT if st.startswith('error') else COL_A}; font-weight:700;")
-        self.status.setText(f"{st} · {self.source.fs:g} Hz" + ("" if self.calibrated else " · uncalibrated"))
+        self.status.setStyleSheet(f"color:{COL_OK if st == 'streaming' else COL_ARTIFACT if st.startswith('error') else COL_A};")
+        self.status.setText(f"{st}, {self.source.fs:g} Hz" + ("" if self.calibrated else ", uncalibrated"))
         self._frame += 1
         if self.servo and self._frame % 2 == 0:  # ~30 Hz to the board
             try:
@@ -614,9 +614,9 @@ class MainWindow(QMainWindow):
     def _update_cards(self) -> None:
         o = self._out
         state = lambda i: "active" if o.active[i] else "idle"
-        self.card_a.setText(f"<b>Muscle A (flexor)</b><br>{self._env[0]:.3f} mV<br><span style='font-size:22px'><b>{o.act[0]:.0%}</b></span> {state(0)}")
-        self.card_b.setText(f"<b>Muscle B (extensor)</b><br>{self._env[1]:.3f} mV<br><span style='font-size:22px'><b>{o.act[1]:.0%}</b></span> {state(1)}")
-        self.card_c.setText(f"<b>Co-contraction</b><br>{'detected' if o.co_active else 'none'}<br>Mode<br><span style='font-size:18px'><b>{'wrist rotation' if o.rotate_mode else 'hand'}</b></span>")
+        self.card_a.setText(f"Muscle A (flexor)<br>{self._env[0]:.3f} mV<br>{o.act[0]:.0%} {state(0)}")
+        self.card_b.setText(f"Muscle B (extensor)<br>{self._env[1]:.3f} mV<br>{o.act[1]:.0%} {state(1)}")
+        self.card_c.setText(f"Co-contraction<br>{'detected' if o.co_active else 'none'}<br>Mode: {'wrist rotation' if o.rotate_mode else 'hand'}")
 
     def _log(self, e: Event) -> None:
         if e.kind != "info" or e.t:

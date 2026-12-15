@@ -89,9 +89,9 @@ class Game:
 
     def _hint(self, c: Challenge, force: float, rotation: float, grip: float) -> str:
         if self._crushed:
-            return f"Crushed the {c.name.lower()}! Open the hand and try again."
+            return f"Crushed the {c.name.lower()}. Open the hand and try again."
         if self._t < self._won_until:
-            return f"Got it! Open the hand, next: {c.name.lower()}."
+            return f"Done. Open the hand, next: {c.name.lower()}."
         if not self._armed:
             return "Open the hand to start."
         if force == 0:
@@ -99,7 +99,7 @@ class Game:
         if force < c.force_lo:
             return "A little more squeeze."
         if force > c.force_hi:
-            return "Too hard, ease off!"
+            return "Too hard, ease off."
         if abs(rotation) < c.rotation:
             return "Now twist the wrist: squeeze A and B together to switch mode."
         return "Hold it..."

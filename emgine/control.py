@@ -98,7 +98,7 @@ class ProstheticController:
             self.rotate_mode = not self.rotate_mode
             self._msg = "Co-contraction detected -> " + ("WRIST ROTATION mode" if self.rotate_mode else "HAND open/close mode")
             self._msg_until = self.t + 1.5
-            self._msg_simple = "Both muscles together: switch to " + ("wrist twist!" if self.rotate_mode else "open and close!")
+            self._msg_simple = "Both muscles together: switch to " + ("wrist twist." if self.rotate_mode else "open and close.")
             events.append(Event(self.t, "co_contraction", self._msg))
 
         span = c.saturation - c.on_threshold
