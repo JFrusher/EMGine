@@ -39,6 +39,7 @@ EXPLAIN = (
     "Rectify = absolute value. It folds the signal's energy down toward 0 Hz: a burst of muscle noise becomes a lump of 'how hard'.",
     "A low-pass on the rectified signal leaves only the slow envelope (squeeze strength). Everything above the cutoff is gone.",
 )
+BANDS = (("drift 0-5 Hz", lambda f, c: f < 5), ("hum", lambda f, c: abs(f - c.notch_hz) <= 2), ("muscle 20-450 Hz", lambda f, c: (f >= 20) & (f <= 450)))
 EQ_HZ = (5, 15, 30, 50, 75, 100, 150, 200, 300, 450)
 EQ_TAPS = 201  # linear phase: adds (taps-1)/2 samples of delay
 PENS = (COL_B, COL_A, COL_CO)  # high-pass, notch, band-pass cumulative curves
@@ -130,13 +131,19 @@ class SignalLab(QMainWindow):
     def _spectra_tab(self) -> QWidget:
         w = QWidget()
         g = QGridLayout(w)
-        self.psd = []
+        self.psd, self.hum_lines = [], []
         for i, (name, text) in enumerate(zip(STAGES, EXPLAIN)):
             pw = _pw(f"{i}. {name}", (-100, 20), "dB re 1 mV", "Hz" if i >= 4 else None)
             pw.addItem(pg.LinearRegionItem((20, 450), movable=False, brush=pg.mkBrush(0, 114, 178, 22), pen=pg.mkPen(None)))
-            self.psd.append((pw, pw.plot(pen=pg.mkPen(FG, width=1))))
+            ghost = pw.plot(pen=pg.mkPen("#6b7280", width=1, style=Qt.PenStyle.DashLine))  # previous stage, behind
+            hum = pg.InfiniteLine(50, angle=90, pen=pg.mkPen(COL_A, width=1, style=Qt.PenStyle.DotLine))
+            pw.addItem(hum)
+            self.hum_lines.append(hum)
+            delta = QLabel()
+            self.psd.append((pw, pw.plot(pen=pg.mkPen(FG, width=1)), ghost, delta))
             cell = QWidget()
             QVBoxLayout(cell).addWidget(pw, 1)
+            cell.layout().addWidget(delta)
             cell.layout().addWidget(_note(text))
             cell.layout().setContentsMargins(0, 0, 0, 0)
             g.addWidget(cell, i // 2, i % 2)
@@ -273,7 +280,7 @@ class SignalLab(QMainWindow):
         self._eq_zi = np.zeros((EQ_TAPS - 1, 2))
         self._design_eq()
         xmax = min(self.fs / 2, 600.0)
-        for pw in [p for p, _ in self.psd] + [self.dz_resp, self.dz_spec, self.eq_spec]:
+        for pw in [p[0] for p in self.psd] + [self.dz_resp, self.dz_spec, self.eq_spec]:
             pw.setXRange(0, xmax, padding=0)
         self.wf.setYRange(0, self.fs / 2, padding=0)
         self.wf.setXRange(-SPEC_COLS * TICK_MS / 1000, 0, padding=0)
@@ -342,6 +349,8 @@ class SignalLab(QMainWindow):
         for k, sp in self.dz_spins.items():
             sp.setValue(getattr(c, k))
         self.dz_notch.setCurrentText(f"{c.notch_hz:g}")
+        for ln in self.hum_lines:
+            ln.setValue(c.notch_hz)
         for k, ln in self.dz_lines.items():
             ln.setValue(c.bp_hi_eff if k == "bp_hi_hz" else getattr(c, k))
         self._syncing = False
@@ -388,8 +397,7 @@ class SignalLab(QMainWindow):
         if i in (0, 2, 4):
             self._spectra()
         if i == 0:
-            for (_, curve), a in zip(self.psd, self._avg):
-                curve.setData(self.freqs, _db(a))
+            self._stage_view()
         elif i == 1:
             self.wf_img.setImage(self.spec, autoLevels=False)
             self.wf_img.setRect(self._wf_rect)  # only maps pixels to Hz / seconds once the item holds an image
@@ -425,6 +433,25 @@ class SignalLab(QMainWindow):
         eq = 2 * np.abs(np.fft.rfft(self.eq_raw.data[ch] * w)) / w.sum()
         self._avg = amp if self._avg is None else 0.6 * self._avg + 0.4 * amp
         self._eq_avg = eq if self._eq_avg is None else 0.6 * self._eq_avg + 0.4 * eq
+
+    def _stage_view(self) -> None:
+        """Draw each stage over a grey ghost of the one before, and say in dB what that stage changed."""
+        c = self.main.pcfg
+        masks = [fn(self.freqs, c) for _, fn in BANDS]
+        power = [[10 * np.log10(max(float((a[m] ** 2).sum()), 1e-12)) for m in masks] for a in self._avg]
+        for i, (_, curve, ghost, label) in enumerate(self.psd):
+            curve.setData(self.freqs, _db(self._avg[i]))
+            if i == 0:
+                label.setText(f"<span style='color:{DIM}'>input: nothing changed yet</span>")
+                continue
+            prev = self._avg[i - 1] if i != 5 else self._avg[4]
+            ghost.setData(self.freqs, _db(prev))
+            parts = []
+            for (name, _), now, before in zip(BANDS, power[i], power[i - 1]):
+                d = now - before
+                col = FG if abs(d) < 1 else (COL_OK if d < 0 else COL_A)
+                parts.append(f"{name} <b style='color:{col}'>{d:+.0f} dB</b>")
+            label.setText("vs previous stage (grey): " + " &nbsp; ".join(parts))
 
     def _spec_column(self) -> None:
         ch, w = self.ch_box.currentIndex(), np.hanning(SPEC_NFFT)
