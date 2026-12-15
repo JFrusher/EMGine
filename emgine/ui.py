@@ -6,20 +6,22 @@ import time
 from dataclasses import replace
 
 import numpy as np
-from PyQt6.QtCore import QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QPushButton, QTabWidget, QTextEdit, QVBoxLayout, QWidget,
+    QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QMainWindow, QPushButton, QSlider, QSpinBox, QTabWidget, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from .calibration import Calibration, Calibrator
 from .control import ControlConfig, Event, ProstheticController
-from .dsp import EMGPipeline, PipelineConfig
+from .dsp import SETTLE_S, EMGPipeline, PipelineConfig
+from .game import Game
+from .lab import SignalLab
 from .output import ServoOutput, list_ports
 from .recorder import Recorder
 from .render import HandWidget, ProstheticRenderer
 from .scopes import RingBuffer, ScopeGrid, Timeline
-from .sources import BleEMGSource, EMGSource, EmulatedEMGSource, PacketProtocol, ReplayEMGSource, scan
+from .sources import BleEMGSource, EMGSource, EmulatedEMGSource, ManualEMGSource, PacketProtocol, ReplayEMGSource, scan
 from .sources.emulated import DEMO_SCRIPT
 from .theme import BG, COL_A, COL_ARTIFACT, COL_B, COL_CO, COL_OK, DIM, EDGE, FG, KIND_COLOR, PANEL
 
@@ -28,16 +30,29 @@ CTRL_HZ = 100  # controller / timeline rate (envelope is decimated to this)
 TICK_MS = 16  # ~60 FPS pull-process-draw loop
 STAGE_VIEWS = (("All stages (stacked)", None), ("Raw", "raw"), ("High-pass", "hp"), ("Notch", "notch"), ("Band-pass", "bp"), ("Envelope", "env"))
 STYLES = ("Proportional", "Ramp", "Pulse")
+SOURCES = ("Emulated", "Manual (buttons / keys)", "Bluetooth LE", "Replay file…")
+# what each audience sees besides the hand (attribute names on MainWindow)
+AUDIENCES = {
+    "Kids": (),
+    "General": ("scope_area", "cards_w", "tabs"),
+    "Engineer": ("scope_area", "cards_w", "tabs", "log", "advanced_w"),
+}
+BANNER_HINT = {
+    "Emulated": "Streaming (emulated). Keys: A / B squeeze, C co-contraction, X artifact. Or use the Emulator tab / Auto demo.",
+    "Manual (buttons / keys)": "Hold keys A / B (or the buttons) to squeeze: tap = short burst, hold = sustained. C = both muscles = switch hand / wrist.",
+    "Bluetooth LE": "Connecting to BLE device… then calibrate rest & max squeeze.",
+    "Replay file…": "Replaying the recording (calibrated automatically from its own rest and peak levels).",
+}
 
 QSS = f"""
-QWidget {{ background:{BG}; color:{FG}; font-size:13px; }}
+QWidget {{ background:{BG}; color:{FG}; }}
 QPushButton {{ background:{PANEL}; border:1px solid {EDGE}; padding:5px 12px; }}
 QPushButton:checked {{ background:#dbe5fb; border-color:{COL_B}; }}
 QPushButton:disabled {{ color:#9ca3af; }}
 QComboBox, QDoubleSpinBox, QLineEdit {{ background:#ffffff; border:1px solid {EDGE}; padding:3px 6px; }}
 QTabBar::tab {{ background:{PANEL}; padding:5px 12px; border:1px solid {EDGE}; }}
 QTabBar::tab:selected {{ background:#ffffff; }}
-QTextEdit {{ border:1px solid {EDGE}; font-family:monospace; font-size:12px; }}
+QTextEdit {{ border:1px solid {EDGE}; font-family:monospace; }}
 QFrame#card {{ background:{PANEL}; border:1px solid {EDGE}; }}
 """
 
@@ -46,7 +61,7 @@ def _card(color: str) -> tuple[QFrame, QLabel]:
     f = QFrame()
     f.setObjectName("card")
     lab = QLabel()
-    lab.setStyleSheet(f"color:{color}; background:transparent; font-size:14px;")
+    lab.setStyleSheet(f"color:{color}; background:transparent;")
     QVBoxLayout(f).addWidget(lab)
     return f, lab
 
@@ -68,6 +83,10 @@ class MainWindow(QMainWindow):
         self.calibrator: Calibrator | None = None
         self.recorder: Recorder | None = None
         self.servo: ServoOutput | None = None
+        self.lab: SignalLab | None = None
+        self.kiosk = False
+        self.game = Game()
+        self._gs = None
         self.events: list[Event] = []
         self._frozen = False
         self._frame = 0
@@ -81,6 +100,10 @@ class MainWindow(QMainWindow):
         self.timer.setInterval(TICK_MS)
         self.timer.timeout.connect(self._tick)
         self.timer.start()
+        QApplication.instance().installEventFilter(self)
+
+    def _banner_color(self, color: str) -> None:
+        self.banner.setStyleSheet(f"font-weight:600; color:{color}; padding:2px 4px;")
 
     # ---------- construction ----------
     def _build_ui(self) -> None:
@@ -88,14 +111,20 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(root)
         col = QVBoxLayout(root)
 
-        bar = QHBoxLayout()
+        self.bar_w = QWidget()
+        bar = QHBoxLayout(self.bar_w)
+        bar.setContentsMargins(0, 0, 0, 0)
         self.source_box = QComboBox()
-        self.source_box.addItems(["Emulated", "Bluetooth LE", "Replay CSV…"])
+        self.source_box.addItems(SOURCES)
         self.source_box.currentIndexChanged.connect(self._on_source_kind)
         self.dev_box = QComboBox()
         self.dev_box.setEditable(True)
         self.dev_box.setMinimumWidth(260)
         self.proto_edit = QLineEdit("configs/ble_default.json")
+        self.ch_a, self.ch_b = QSpinBox(), QSpinBox()
+        for sb, v in ((self.ch_a, 0), (self.ch_b, 1)):
+            sb.setRange(0, 63)
+            sb.setValue(v)
         self.scan_btn = QPushButton("Scan")
         self.scan_btn.clicked.connect(self._scan)
         self.connect_btn = QPushButton("Connect / Start")
@@ -110,45 +139,94 @@ class MainWindow(QMainWindow):
         self.rec_btn = QPushButton("Record")
         self.rec_btn.setCheckable(True)
         self.rec_btn.toggled.connect(self._on_record)
+        self.lab_btn = QPushButton("Signal Lab")
+        self.lab_btn.clicked.connect(self._open_lab)
+        self.audience_box = QComboBox()
+        self.audience_box.addItems(list(AUDIENCES))
+        self.audience_box.setCurrentText("Engineer")
+        self.audience_box.currentTextChanged.connect(self._on_audience)
+        self.game_cb = QCheckBox("Grasp challenges")
+        self.game_cb.toggled.connect(self._on_game)
+        self.next_btn = QPushButton("Next object")
+        self.next_btn.setEnabled(False)
+        self.next_btn.clicked.connect(lambda: self.game.skip())
+        self.ch_label = [QLabel("Ch A"), QLabel("Ch B")]
         self.status = QLabel("not connected")
-        for w in (QLabel("Source"), self.source_box, self.dev_box, self.proto_edit, self.scan_btn, self.connect_btn, self.pause_btn, reset_btn, self.cal_btn, self.rec_btn):
+        self.advanced_w = QWidget()  # engineer-only controls
+        adv = QHBoxLayout(self.advanced_w)
+        adv.setContentsMargins(0, 0, 0, 0)
+        for w in (self.pause_btn, reset_btn, self.cal_btn, self.rec_btn, self.lab_btn):
+            adv.addWidget(w)
+        for w in (QLabel("Source"), self.source_box, self.dev_box, self.proto_edit, self.scan_btn, self.ch_label[0], self.ch_a, self.ch_label[1], self.ch_b, self.connect_btn, self.advanced_w, QLabel("Audience"), self.audience_box, self.game_cb, self.next_btn):
             bar.addWidget(w)
         bar.addStretch()
         bar.addWidget(self.status)
-        col.addLayout(bar)
+        col.addWidget(self.bar_w)
         self.banner = QLabel("Choose a source and press Connect / Start.")
-        self.banner.setStyleSheet(f"font-size:15px; font-weight:600; color:{DIM}; padding:2px 4px;")
+        self._banner_color(DIM)
         col.addWidget(self.banner)
 
         body = QHBoxLayout()
         col.addLayout(body, 1)
-        left = QVBoxLayout()
+        self.scope_area = QWidget()
+        left = QVBoxLayout(self.scope_area)
+        left.setContentsMargins(0, 0, 0, 0)
         self.scopes = ScopeGrid(WINDOW_S)
         self.timeline = Timeline(WINDOW_S)
         left.addWidget(self.scopes, 5)
         left.addWidget(self.timeline, 2)
-        body.addLayout(left, 11)
+        body.addWidget(self.scope_area, 11)
 
         right = QVBoxLayout()
         self.hand: ProstheticRenderer = HandWidget()
         right.addWidget(self.hand, 7)  # type: ignore[arg-type]
-        cards = QHBoxLayout()
+        right.addWidget(self._manual_panel())
+        self.cards_w = QWidget()
+        cards = QHBoxLayout(self.cards_w)
+        cards.setContentsMargins(0, 0, 0, 0)
         (fa, self.card_a), (fb, self.card_b), (fc, self.card_c) = _card(COL_A), _card(COL_B), _card(COL_CO)
         for f in (fa, fb, fc):
             cards.addWidget(f)
-        right.addLayout(cards)
-        tabs = QTabWidget()
-        tabs.addTab(self._emulator_tab(), "Emulator")
-        tabs.addTab(self._filter_tab(), "Filters")
-        tabs.addTab(self._control_tab(), "Control")
-        right.addWidget(tabs)
+        right.addWidget(self.cards_w)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self._emulator_tab(), "Emulator")
+        self.tabs.addTab(self._filter_tab(), "Filters")
+        self.tabs.addTab(self._control_tab(), "Control")
+        right.addWidget(self.tabs)
         self.log = QTextEdit()
         self.log.setReadOnly(True)
         self.log.setMinimumHeight(90)
         right.addWidget(self.log, 2)
         body.addLayout(right, 9)
         self._on_source_kind(0)
+        self._on_audience("Engineer")
         self._set_emulator_enabled(False)
+
+    def _manual_panel(self) -> QWidget:
+        """Press-and-hold muscle buttons (or keys A / B) for the Manual source: no electrodes needed."""
+        self.manual_w = QWidget()
+        row = QHBoxLayout(self.manual_w)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.hold_btns = []
+        for i, (text, color) in enumerate((("Squeeze A  [A key]", COL_A), ("Squeeze B  [B key]", COL_B), ("Both  [C key]", COL_CO))):
+            b = QPushButton(text)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.setMinimumHeight(72)
+            f = b.font()
+            f.setPointSizeF(f.pointSizeF() * 1.5)
+            b.setFont(f)
+            b.setStyleSheet(f"QPushButton {{ border:3px solid {color}; font-weight:700; }} QPushButton:pressed {{ background:{color}; color:{BG}; }}")
+            b.pressed.connect(lambda i=i: self._hold(i, True))
+            b.released.connect(lambda i=i: self._hold(i, False))
+            self.hold_btns.append(b)
+            row.addWidget(b, 3)
+        self.strength = QSlider(Qt.Orientation.Horizontal)
+        self.strength.setRange(20, 100)
+        self.strength.setValue(100)
+        self.strength.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        row.addWidget(QLabel("Strength"))
+        row.addWidget(self.strength, 2)
+        return self.manual_w
 
     def _emulator_tab(self) -> QWidget:
         w = QWidget()
@@ -194,16 +272,16 @@ class MainWindow(QMainWindow):
         for key, text in (("hp_on", "High-pass"), ("notch_on", "Notch"), ("bp_on", "Band-pass"), ("smooth_on", "Envelope smoothing")):
             cb = QCheckBox(text)
             cb.setChecked(True)
-            cb.toggled.connect(lambda on, k=key: self._set_pipeline(**{k: on}))
+            cb.toggled.connect(lambda on, k=key: self.set_pipeline(**{k: on}))
             self.stage_checks[key] = cb
             row.addWidget(cb)
         g.addLayout(row)
         row = QHBoxLayout()
         self.notch_box = QComboBox()
         self.notch_box.addItems(["50", "60"])
-        self.notch_box.currentTextChanged.connect(lambda t: self._set_pipeline(notch_hz=float(t)))
-        self.q_spin = self._spin(5, 100, 30, 1, lambda v: self._set_pipeline(notch_q=v))
-        self.env_spin = self._spin(5, 15, 8, 1, lambda v: self._set_pipeline(env_hz=v))
+        self.notch_box.currentTextChanged.connect(lambda t: self.set_pipeline(notch_hz=float(t)))
+        self.q_spin = self._spin(5, 100, 30, 1, lambda v: self.set_pipeline(notch_q=v))
+        self.env_spin = self._spin(5, 15, 8, 1, lambda v: self.set_pipeline(env_hz=v))
         self.view_box = QComboBox()
         self.view_box.addItems([n for n, _ in STAGE_VIEWS])
         self.view_box.currentIndexChanged.connect(lambda i: self.scopes.set_view(STAGE_VIEWS[i][1]))
@@ -252,13 +330,23 @@ class MainWindow(QMainWindow):
         self._n = 0
         self.controller.reset()
         self._out = self.controller.snapshot()
+        self.game, self._gs = Game(), None
         self.events.clear()
         self.scopes.set_config(self.pcfg)
+        if self.lab:
+            try:
+                self.lab.rebuild()
+            except Exception as e:
+                self._error(f"Signal Lab: {e}")
 
     # ---------- source handling ----------
     def _on_source_kind(self, i: int) -> None:
+        kind = SOURCES[i]
         for w in (self.dev_box, self.proto_edit, self.scan_btn):
-            w.setVisible(i == 1)
+            w.setVisible(kind == "Bluetooth LE")
+        for w in (self.ch_a, self.ch_b, *self.ch_label):
+            w.setVisible(kind == "Replay file…")
+        self.manual_w.setVisible(kind == SOURCES[1])
 
     def _scan(self) -> None:
         self.banner.setText("Scanning for BLE devices…")
@@ -293,31 +381,36 @@ class MainWindow(QMainWindow):
         if self.source:
             self._disconnect()
             return
-        kind = self.source_box.currentIndex()
+        kind = self.source_box.currentText()
+        calib = Calibration.default()
         try:
-            if kind == 0:
+            if kind == SOURCES[0]:
                 src: EMGSource = EmulatedEMGSource()
-            elif kind == 1:
+            elif kind == SOURCES[1]:
+                src = ManualEMGSource()
+            elif kind == SOURCES[2]:
                 src = BleEMGSource(self._ble_address(), PacketProtocol.load(self.proto_edit.text()))
             else:
-                path, _ = QFileDialog.getOpenFileName(self, "Open recording", "recordings", "CSV (*.csv)")
+                path, _ = QFileDialog.getOpenFileName(self, "Open recording", "recordings", "Recordings (*.csv *.mat)")
                 if not path:
                     return
-                src = ReplayEMGSource(path)
+                src = ReplayEMGSource(path, channels=(self.ch_a.value(), self.ch_b.value()))
+                cfg = replace(self.pcfg, fs=src.fs)
+                env = EMGPipeline(cfg).process(src.samples[: int(120 * src.fs)]).env
+                calib = Calibration.from_envelope(env[round(SETTLE_S * src.fs):])
             src.start()
         except Exception as e:
             self._error(e)
             return
         self.source = src
+        self.calib, self.calibrated = calib, kind == SOURCES[3]
         self._build_chain(src.fs)
         self._on_hum()
         self.connect_btn.setText("Disconnect")
-        self._set_emulator_enabled(isinstance(src, EmulatedEMGSource))
-        self.banner.setStyleSheet(f"font-size:15px; font-weight:600; color:{FG}; padding:2px 4px;")
-        self.banner.setText("Streaming. Press 'Capture Rest & Max Squeeze' to calibrate." if kind else "Streaming (emulated). Use the Emulator tab, or Auto demo.")
-        if kind == 1:
-            self.banner.setText("Connecting to BLE device… then calibrate rest & max squeeze.")
-        self._log(Event(0.0, "info", f"Source started: {self.source_box.currentText()} @ {src.fs:g} Hz"))
+        self._set_emulator_enabled(src.scripted)
+        self._banner_color(FG)
+        self.banner.setText(BANNER_HINT[kind] if kind != SOURCES[2] else "Connecting to BLE device… then press 'Capture Rest & Max Squeeze'.")
+        self._log(Event(0.0, "info", f"Source started: {kind} @ {src.fs:g} Hz"))
 
     def _disconnect(self) -> None:
         if self.rec_btn.isChecked():
@@ -332,7 +425,7 @@ class MainWindow(QMainWindow):
 
     def _error(self, e) -> None:
         msg = str(e) or type(e).__name__
-        self.banner.setStyleSheet(f"font-size:15px; font-weight:600; color:{COL_ARTIFACT}; padding:2px 4px;")
+        self._banner_color(COL_ARTIFACT)
         self.banner.setText(f"Error: {msg}")
         self._log(Event(self.controller.t, "artifact", f"ERROR: {msg}"))
 
@@ -342,7 +435,7 @@ class MainWindow(QMainWindow):
 
     # ---------- presenter actions ----------
     def _emu(self) -> EmulatedEMGSource:
-        if not isinstance(self.source, EmulatedEMGSource):
+        if not (isinstance(self.source, EmulatedEMGSource) and self.source.scripted):
             raise RuntimeError("emulator controls need the Emulated source")
         return self.source
 
@@ -381,9 +474,9 @@ class MainWindow(QMainWindow):
 
     def _calib_phase_started(self) -> None:
         c = self.calibrator
-        self.banner.setStyleSheet(f"font-size:15px; font-weight:600; color:{COL_OK}; padding:2px 4px;")
+        self._banner_color(COL_OK)
         self.banner.setText(c.prompt)
-        if isinstance(self.source, EmulatedEMGSource):  # the emulator plays the presenter
+        if self.source.scripted:  # the emulator plays the presenter
             self.source.trigger(("relax", "a_max", "b_max")[c.phase])
 
     def _on_record(self, on: bool) -> None:
@@ -412,7 +505,8 @@ class MainWindow(QMainWindow):
                 return
         self._log(Event(self.controller.t, "info", "Servo output " + ("on" if on else "off")))
 
-    def _set_pipeline(self, **kw) -> None:
+    def set_pipeline(self, log: bool = True, **kw) -> None:
+        """Retune the live filters (also used by the Signal Lab); widgets and scope titles follow."""
         try:
             self.pcfg = replace(self.pcfg, **kw)
             self.pipeline.configure(self.pcfg)
@@ -420,7 +514,20 @@ class MainWindow(QMainWindow):
             self._error(e)
             return
         self.scopes.set_config(self.pcfg)
-        self._log(Event(self.controller.t, "info", "Filter: " + ", ".join(f"{k}={v}" for k, v in kw.items())))
+        self._sync_filter_widgets()
+        if log:
+            self._log(Event(self.controller.t, "info", "Filter: " + ", ".join(f"{k}={v}" for k, v in kw.items())))
+
+    def _sync_filter_widgets(self) -> None:
+        c = self.pcfg
+        for key, cb in self.stage_checks.items():
+            cb.blockSignals(True)
+            cb.setChecked(getattr(c, key))
+            cb.blockSignals(False)
+        for w, v in ((self.notch_box, f"{c.notch_hz:g}"), (self.q_spin, c.notch_q), (self.env_spin, c.env_hz)):
+            w.blockSignals(True)
+            w.setCurrentText(v) if isinstance(w, QComboBox) else w.setValue(v)
+            w.blockSignals(False)
 
     def _set_control(self, **kw) -> None:
         try:
@@ -446,13 +553,13 @@ class MainWindow(QMainWindow):
         self._frame += 1
         if self.servo and self._frame % 2 == 0:  # ~30 Hz to the board
             try:
-                self.servo.send(self._out.grip, self._out.rotation)
+                self.servo.send(self._out.grip, self._out.rotation, self._gs.force if self._gs else 0.0)
             except Exception as e:
                 self.servo_cb.setChecked(False)
                 self._error(f"Servo board: {e}")
         if self._frozen:
             return
-        self.hand.set_state(self._out)
+        self.hand.set_state(self._out, self._gs)
         if self._frame % 2 == 0:
             self.scopes.update_data(self.stage_buf.data)
             self.timeline.update_data(self.act_buf.data, self.events, self.controller.t)
@@ -474,9 +581,13 @@ class MainWindow(QMainWindow):
                 self._log(e)
             rows.append((a[0] * 100, a[1] * 100, 100.0 if c.co_active else 0.0))
             self._out = c
+            if self.game_cb.isChecked():
+                self._gs = self.game.update(c.grip, c.rotation, self.dec / self.pipeline.cfg.fs)
         if rows:
             self.act_buf.push(np.array(rows).T)
         self._n += len(raw)
+        if self.lab:
+            self.lab.feed(raw)
         if self.recorder:
             self.recorder.write(raw, out.env, act)
         if isinstance(self.source, EmulatedEMGSource):
@@ -494,7 +605,7 @@ class MainWindow(QMainWindow):
             return
         if result:
             self.calib, self.calibrated, self.calibrator = result, True, None
-            self.banner.setStyleSheet(f"font-size:15px; font-weight:600; color:{FG}; padding:2px 4px;")
+            self._banner_color(FG)
             self.banner.setText("Calibrated.")
             self._log(Event(self.controller.t, "calibration", f"Calibrated: rest {result.rest[0]:.3f}/{result.rest[1]:.3f} mV, max {result.peak[0]:.3f}/{result.peak[1]:.3f} mV"))
         elif cal.phase != before:
@@ -514,7 +625,88 @@ class MainWindow(QMainWindow):
         mm, ss = divmod(e.t, 60)
         self.log.append(f"<span style='color:{DIM}'>[{int(mm):02d}:{ss:04.1f}]</span> <span style='color:{KIND_COLOR[e.kind]}'>{e.text}</span>")
 
+    # ---------- audience, games, manual input, lab ----------
+    def _on_audience(self, name: str) -> None:
+        shown = AUDIENCES[name]
+        for attr in ("scope_area", "cards_w", "tabs", "log", "advanced_w"):
+            getattr(self, attr).setVisible(attr in shown)
+        self.hand.set_simple(name == "Kids")
+        if name == "Kids":
+            self.game_cb.setChecked(True)
+
+    def _on_game(self, on: bool) -> None:
+        self._gs = None
+        self.next_btn.setEnabled(on)
+
+    def _hold(self, i: int, on: bool) -> None:
+        """Muscle 0 = A, 1 = B, 2 = both (co-contraction)."""
+        if isinstance(self.source, ManualEMGSource):
+            for m in ((0, 1) if i == 2 else (i,)):
+                self.source.levels[m] = self.strength.value() / 100 if on else 0.0
+
+    def _key(self, ev, on: bool) -> bool:
+        k = ev.key()
+        if ev.isAutoRepeat() or self.source is None:
+            return False
+        if isinstance(self.source, ManualEMGSource):  # hold = sustained squeeze, tap = short burst
+            i = {Qt.Key.Key_A: 0, Qt.Key.Key_B: 1, Qt.Key.Key_C: 2}.get(k)
+            if i is None:
+                return False
+            self._hold(i, on)
+            self.hold_btns[i].setDown(on)
+            return True
+        gesture = {Qt.Key.Key_A: f"a_{self.style_box.currentText().lower()}", Qt.Key.Key_B: f"b_{self.style_box.currentText().lower()}", Qt.Key.Key_C: "co_contraction", Qt.Key.Key_X: "artifact"}.get(k)
+        if gesture is None or not self.source.scripted:
+            return False
+        if on:  # emulator: each press seeds one gesture with its own build and fall
+            self._gesture(gesture)
+        return True
+
+    def eventFilter(self, obj, ev) -> bool:
+        """Demo keys work whatever has focus, except while typing in a text field (a focused combo box would eat them)."""
+        if ev.type() in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+            fw = QApplication.focusWidget()
+            typing = isinstance(fw, (QLineEdit, QAbstractSpinBox, QTextEdit)) or (isinstance(fw, QComboBox) and fw.isEditable())
+            pressed = ev.type() == QEvent.Type.KeyPress
+            if self.kiosk and pressed and ev.key() == Qt.Key.Key_Escape:
+                self.close()
+                return True
+            if not typing and self._key(ev, pressed):
+                return True
+        return super().eventFilter(obj, ev)
+
+    def changeEvent(self, ev) -> None:
+        if ev.type() == QEvent.Type.ActivationChange and not self.isActiveWindow() and isinstance(self.source, ManualEMGSource):
+            self.source.levels[:] = [0.0, 0.0]  # a key released in another window must not leave a muscle squeezed
+            for b in self.hold_btns:
+                b.setDown(False)
+        super().changeEvent(ev)
+
+    def _open_lab(self) -> None:
+        if self.lab:
+            self.lab.raise_()
+            return
+        try:
+            self.lab = SignalLab(self)
+        except Exception as e:
+            self._error(f"Signal Lab: {e}")
+            return
+        self.lab.closed.connect(lambda: setattr(self, "lab", None))
+        self.lab.show()
+
+    def start_kiosk(self) -> None:
+        """Unattended exhibit: fullscreen, kids view, manual source, challenges on; Esc quits."""
+        self.kiosk = True
+        self.source_box.setCurrentText(SOURCES[1])
+        self.audience_box.setCurrentText("Kids")
+        self._toggle_connect()
+        self.bar_w.hide()
+        self.showFullScreen()
+
     def closeEvent(self, ev) -> None:
+        QApplication.instance().removeEventFilter(self)
+        if self.lab:
+            self.lab.close()
         if self.rec_btn.isChecked():
             self.rec_btn.setChecked(False)
         self.servo_cb.setChecked(False)

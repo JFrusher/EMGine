@@ -24,6 +24,14 @@ class Calibration:
         """Matches the emulator's defaults; real hardware must be calibrated."""
         return cls(rest=(0.015, 0.015), peak=(0.45, 0.45))
 
+    @classmethod
+    def from_envelope(cls, env: np.ndarray) -> "Calibration":
+        """Rest = 10th percentile, peak = 99th percentile of a whole recording's envelope (n, 2), mV."""
+        rest, peak = np.percentile(env, 10, axis=0), np.percentile(env, 99, axis=0)
+        if (peak < 2 * rest).any():
+            raise ValueError(f"no clear squeeze above rest in the recording (rest {rest}, peak {peak} mV)")
+        return cls(rest=(float(rest[0]), float(rest[1])), peak=(float(peak[0]), float(peak[1])))
+
     def normalise(self, env: np.ndarray) -> np.ndarray:
         r, p = np.asarray(self.rest), np.asarray(self.peak)
         return np.clip((env - r) / (p - r), 0.0, 1.0)

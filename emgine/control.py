@@ -49,6 +49,7 @@ class ControlOutput:
     co_event: bool
     rotate_mode: bool  # False: A/B open-close the hand; True: A/B rotate the wrist
     rule: str
+    rule_simple: str  # the same rule, in plain words for a general audience
     events: tuple[Event, ...] = ()
 
 
@@ -68,7 +69,7 @@ class ProstheticController:
         self._timer = [0.0, 0.0]
         self._last_above = [-np.inf, -np.inf]
         self._co = False
-        self._msg = ""
+        self._msg = self._msg_simple = ""
         self._msg_until = 0.0
 
     def update(self, act, dt: float) -> ControlOutput:
@@ -97,6 +98,7 @@ class ProstheticController:
             self.rotate_mode = not self.rotate_mode
             self._msg = "Co-contraction detected -> " + ("WRIST ROTATION mode" if self.rotate_mode else "HAND open/close mode")
             self._msg_until = self.t + 1.5
+            self._msg_simple = "Both muscles together: switch to " + ("wrist twist!" if self.rotate_mode else "open and close!")
             events.append(Event(self.t, "co_contraction", self._msg))
 
         span = c.saturation - c.on_threshold
@@ -114,7 +116,7 @@ class ProstheticController:
         return ControlOutput(
             act=self._act, active=(self._active[0], self._active[1]), drive=self._u,
             grip=self.grip, rotation=self.rotation, co_active=self._co, co_event=co_event,
-            rotate_mode=self.rotate_mode, rule=self._rule(), events=events,
+            rotate_mode=self.rotate_mode, rule=self._rule(), rule_simple=self._rule_simple(), events=events,
         )
 
     def _rule(self) -> str:
@@ -129,3 +131,16 @@ class ProstheticController:
         if b:
             return f"Muscle B squeeze -> {'rotate wrist (supinate)' if rot else 'open hand'} ({self._u[1]:.0%} speed)"
         return f"Relaxed -> holding position ({'wrist rotation' if rot else 'hand'} mode)"
+
+    def _rule_simple(self) -> str:
+        a, b = self._active
+        if self.t < self._msg_until:
+            return self._msg_simple
+        if a and b:
+            return "Both squeezing: they cancel out."
+        verb = ("twists one way", "twists the other way") if self.rotate_mode else ("closes", "opens")
+        if a:
+            return f"Squeeze A: the {'wrist' if self.rotate_mode else 'hand'} {verb[0]}."
+        if b:
+            return f"Squeeze B: the {'wrist' if self.rotate_mode else 'hand'} {verb[1]}."
+        return "Relaxed: nothing moves."

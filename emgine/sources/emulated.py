@@ -45,6 +45,8 @@ class EmulatorConfig:
 
 
 class EmulatedEMGSource(ClockedSource):
+    scripted = True
+
     def __init__(self, cfg: EmulatorConfig = EmulatorConfig(), clock=None) -> None:
         super().__init__(cfg.fs, cfg.chunk_ms, *( [clock] if clock else [] ))
         self.cfg = cfg
@@ -113,3 +115,30 @@ class EmulatedEMGSource(ClockedSource):
             x += c.artifact_mv * decay[:, None] * (0.8 + 0.6 * np.sin(2 * np.pi * 5 * tau[:, None] + [0.0, 1.0])) * [1.0, 0.8]
             x += self._rng.normal(0, 0.05, (n, 2)) * decay[:, None]
         return x
+
+
+class ManualEMGSource(EmulatedEMGSource):
+    """Same synthetic signal, but activation follows ``levels`` (0..1 per muscle) set live from buttons / keys.
+
+    Activation builds with ATTACK_S and fades with RELEASE_S, like a real contraction: a quick tap
+    still gives a rounded burst, a hold gives a plateau.
+    """
+
+    scripted = False
+    ATTACK_S, RELEASE_S = 0.12, 0.25
+
+    def __init__(self, cfg: EmulatorConfig = EmulatorConfig(), clock=None) -> None:
+        super().__init__(cfg, clock)
+        self.levels = [0.0, 0.0]
+
+    def _reset_state(self) -> None:
+        super()._reset_state()
+        self._lvl = np.zeros(2)
+
+    def _activation(self, t: np.ndarray) -> np.ndarray:
+        up, down = (1 - np.exp(-1 / (self.fs * tau)) for tau in (self.ATTACK_S, self.RELEASE_S))
+        goal, out = np.asarray(self.levels, float), np.empty((len(t), 2))
+        for i in range(len(t)):
+            self._lvl = self._lvl + (goal - self._lvl) * np.where(goal > self._lvl, up, down)
+            out[i] = self._lvl
+        return out
