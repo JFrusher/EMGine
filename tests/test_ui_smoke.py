@@ -283,3 +283,15 @@ def test_launch_connects_manual_keys_and_lab_button_is_in_every_view():
         w.audience_box.setCurrentText(name)
         assert w.lab_btn.isVisibleTo(w), name
     w.close()
+
+
+def test_control_tab_spinners_cannot_select_a_pair_the_controller_rejects(win):
+    from PyQt6.QtWidgets import QDoubleSpinBox
+
+    spins = win.tabs.widget(2).findChildren(QDoubleSpinBox)  # Control tab: on, co threshold, window, wrist speed, lock hold
+    window, lock = spins[2], spins[4]
+    window.setValue(window.maximum())
+    lock.setValue(lock.minimum())
+    assert win.controller.cfg.lock_hold_s == pytest.approx(lock.value())
+    assert win.controller.cfg.co_window_s == pytest.approx(window.value())
+    assert not win.banner.text().startswith("Error")

@@ -35,7 +35,7 @@ pip install -r requirements.txt
 python -m emgine
 ```
 
-Needs Python 3.11+. Linux may need `libegl1`. Press Connect / Start with the Emulated source, then hold **A**, **B** or **C**.
+Needs Python 3.11+. Linux may need `libegl1`. To use the emulator, press Disconnect (the app starts on Manual), pick the Emulated source and press Connect / Start, then hold **A**, **B** or **C**.
 
 | Option | Effect |
 |---|---|

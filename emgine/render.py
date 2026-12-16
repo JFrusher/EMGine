@@ -249,7 +249,7 @@ class HandWidget(QWidget):
         p.setPen(QColor(FG))
         self._font(p, 24)
         g = self._g
-        text = g.hint if g else s.rule_simple if self._simple else s.rule
+        text = g.hint if g and not s.locked else s.rule_simple if self._simple else s.rule  # the lock message outranks the game hint
         p.drawText(QRectF(48, 495, 520 if g else 820, 70), Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap, text)
         if g:
             self._force_bar(p, g)

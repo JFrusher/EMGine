@@ -304,7 +304,7 @@ class MainWindow(QMainWindow):
         f.addRow("Co-contraction threshold", self._spin(0.1, 1.0, d.co_threshold, 0.01, lambda v: self._set_control(co_threshold=v)))
         f.addRow("Co-contraction window (s)", self._spin(0.02, 0.5, d.co_window_s, 0.01, lambda v: self._set_control(co_window_s=v)))
         f.addRow("Wrist speed (x hand)", self._spin(0.1, 1.5, d.wrist_ratio, 0.05, lambda v: self._set_control(wrist_ratio=v)))
-        f.addRow("Lock hold (s)", self._spin(0.4, 3.0, d.lock_hold_s, 0.1, lambda v: self._set_control(lock_hold_s=v)))
+        f.addRow("Lock hold (s)", self._spin(0.6, 3.0, d.lock_hold_s, 0.1, lambda v: self._set_control(lock_hold_s=v)))
         self.port_box = QComboBox()
         self.port_box.setEditable(True)
         self.port_box.addItems(list_ports())

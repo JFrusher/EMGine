@@ -13,7 +13,7 @@ Standard two-site, velocity-proportional scheme with co-contraction mode switchi
 
 ## Demo flow
 
-1. The app starts on the Manual source, already connected: hold A / B / C. For the emulator, pick Source `Emulated` and press Connect / Start.
+1. The app starts on the Manual source, already connected: hold A / B / C. For the emulator, press Disconnect, pick Source `Emulated`, then press Connect / Start.
 2. Capture Rest && Max Squeeze (the emulator plays the presenter; with real hardware follow the prompts).
 3. Emulator tab: squeeze A / B (Proportional, Ramp, Pulse), Co-Contraction, Motion artifact, Auto demo.
 4. Filters tab: switch High-pass / Notch / Band-pass / Smoothing off and watch the traces. Set emulator hum to 60 Hz with the notch at 50 Hz to show a mismatch.
