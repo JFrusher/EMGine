@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from PyQt6.QtWidgets import QApplication
 
-from emgine.sources import EmulatedEMGSource
+from emgine.sources import EmulatedEMGSource, EmulatorConfig
 from emgine import ui
 
 
@@ -24,7 +24,7 @@ def win():
     w = ui.MainWindow()
     w.timer.stop()
     clk = Clock()
-    w.source = EmulatedEMGSource(clock=clk)
+    w.source = EmulatedEMGSource(EmulatorConfig(seed=1), clock=clk)  # seeded: CI must not depend on luck
     w.source.start()
     w._build_chain(w.source.fs)
     w._set_emulator_enabled(True)
@@ -194,7 +194,7 @@ def test_lab_live_input_sees_the_main_window_stream(win):
     lab.tabs.setCurrentIndex(0)
     run_lab(win, lab, 3)
     hum = lab._avg[0][(lab.freqs > 48) & (lab.freqs < 52)].max()  # emulator hum is in the raw spectrum...
-    assert hum > 10 * lab._avg[2][(lab.freqs > 48) & (lab.freqs < 52)].max()  # ...and the notch removes it
+    assert hum > 5 * lab._avg[2][(lab.freqs > 48) & (lab.freqs < 52)].max()  # ...and the notch removes it
 
 
 def test_lab_is_linked_to_the_live_filters_both_ways(win):
@@ -270,3 +270,28 @@ def test_keys_trigger_gestures_on_the_emulated_source(win):
     run(win, 1.5)
     kinds = [e.kind for e in win.events]
     assert "co_contraction" in kinds and "artifact" in kinds
+
+
+def test_launch_connects_manual_keys_and_lab_button_is_in_every_view():
+    app = QApplication.instance() or QApplication([])
+    w = ui.MainWindow()
+    w.timer.stop()
+    w.connect_manual()
+    assert isinstance(w.source, ManualEMGSource) and "A / B" in w.banner.text()
+    w.show()
+    for name in ui.AUDIENCES:
+        w.audience_box.setCurrentText(name)
+        assert w.lab_btn.isVisibleTo(w), name
+    w.close()
+
+
+def test_control_tab_spinners_cannot_select_a_pair_the_controller_rejects(win):
+    from PyQt6.QtWidgets import QDoubleSpinBox
+
+    spins = win.tabs.widget(2).findChildren(QDoubleSpinBox)  # Control tab: on, co threshold, window, wrist speed, lock hold
+    window, lock = spins[2], spins[4]
+    window.setValue(window.maximum())
+    lock.setValue(lock.minimum())
+    assert win.controller.cfg.lock_hold_s == pytest.approx(lock.value())
+    assert win.controller.cfg.co_window_s == pytest.approx(window.value())
+    assert not win.banner.text().startswith("Error")

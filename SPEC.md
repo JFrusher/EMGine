@@ -6,7 +6,7 @@ Pipeline (`EMGPipeline`, causal `sosfilt` with state kept across chunks, steady-
 
 Calibration: rest (2 s), max A (2.5 s), max B (2.5 s). Activation = clip((env - rest) / (peak - rest), 0, 1). Rejects a squeeze under 2x rest.
 
-Controller: per-muscle Schmitt trigger (0.20 on / 0.12 off, 40 ms debounce); drive scaled between on-threshold and saturation (0.85); A drives the active DOF positive, B negative, velocity-proportional (1.5 full-scale travel per second). Co-contraction (both >= 0.35 within 150 ms) toggles the active DOF between hand open/close and wrist rotation, with no motion during it.
+Controller: per-muscle Schmitt trigger (0.20 on / 0.12 off, 40 ms debounce); drive scaled between on-threshold and saturation (0.85); A drives the active DOF positive, B negative, velocity-proportional (1.5 full-scale travel per second). Co-contraction (both >= 0.35 within 150 ms) toggles the active DOF between hand open/close and wrist rotation, with no motion during it. The wrist moves at 0.7x the hand rate. Holding the co-contraction for 2 s toggles a lock (no motion, mode switches ignored) and undoes the switch that started the hold.
 
 Output: `output.py` sends `G<grip 0-100>,R<rot 0-100>,V<force 0-100>` lines over serial to `arduino/emgine_servo` (2 servos + a vibration motor driven by the grasp force; the motor stops 0.5 s after the last valid line).
 

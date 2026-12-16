@@ -87,6 +87,36 @@ def test_co_contraction_switches_dof_and_back():
     assert c.grip < grip
 
 
+def test_holding_co_contraction_locks_without_switching_mode_and_unlocks_the_same_way():
+    c = ProstheticController()
+    run(c, 0.7, 0.7, 2.3)  # longer than lock_hold_s
+    assert c.locked and not c.rotate_mode  # the switch that started the hold is undone
+    run(c, 0, 0, 0.3)
+    grip = c.grip
+    run(c, 0.8, 0, 0.5)
+    assert c.grip == grip  # locked: no motion
+    run(c, 0, 0, 0.3)
+    out = run(c, 0.7, 0.7, 0.4)  # a short co-contraction does not switch mode while locked
+    assert out.locked and not out.rotate_mode
+    run(c, 0, 0, 0.3)
+    out = run(c, 0.7, 0.7, 2.3)
+    assert not out.locked and not out.rotate_mode
+    run(c, 0, 0, 0.3)
+    run(c, 0.8, 0, 0.3)
+    assert c.grip > grip  # moves again
+
+
+def test_wrist_turns_slower_than_the_hand_at_the_same_drive():
+    c = ProstheticController()
+    run(c, 0.9, 0, 0.3)
+    hand = c.grip
+    run(c, 0, 0, 0.3)
+    run(c, 0.7, 0.7, 0.4)  # switch to wrist
+    run(c, 0, 0, 0.3)
+    run(c, 0.9, 0, 0.3)
+    assert c.rotation == pytest.approx(hand * c.cfg.wrist_ratio, rel=0.05)
+
+
 def test_rotation_is_clamped():
     c = ProstheticController()
     run(c, 0.6, 0.6, 0.3)

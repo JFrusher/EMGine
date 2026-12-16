@@ -18,7 +18,11 @@ def main() -> None:
     font.setPointSizeF(font.pointSizeF() * args.text_scale)
     app.setFont(font)
     win = MainWindow()
-    win.start_kiosk() if args.kiosk else win.show()
+    if args.kiosk:
+        win.start_kiosk()
+    else:
+        win.connect_manual()
+        win.show()
     sys.exit(app.exec())
 
 

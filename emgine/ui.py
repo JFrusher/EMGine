@@ -157,9 +157,9 @@ class MainWindow(QMainWindow):
         self.advanced_w = QWidget()  # engineer-only controls
         adv = QHBoxLayout(self.advanced_w)
         adv.setContentsMargins(0, 0, 0, 0)
-        for w in (self.pause_btn, reset_btn, self.cal_btn, self.rec_btn, self.lab_btn):
+        for w in (self.pause_btn, reset_btn, self.cal_btn, self.rec_btn):
             adv.addWidget(w)
-        for w in (QLabel("Source"), self.source_box, self.dev_box, self.proto_edit, self.scan_btn, self.ch_label[0], self.ch_a, self.ch_label[1], self.ch_b, self.connect_btn, self.advanced_w, QLabel("Audience"), self.audience_box, self.game_cb, self.next_btn):
+        for w in (QLabel("Source"), self.source_box, self.dev_box, self.proto_edit, self.scan_btn, self.ch_label[0], self.ch_a, self.ch_label[1], self.ch_b, self.connect_btn, self.advanced_w, self.lab_btn, QLabel("Audience"), self.audience_box, self.game_cb, self.next_btn):
             bar.addWidget(w)
         bar.addStretch()
         bar.addWidget(self.status)
@@ -303,6 +303,8 @@ class MainWindow(QMainWindow):
         f.addRow("Squeeze threshold", self._spin(0.05, 0.6, d.on_threshold, 0.01, lambda v: self._set_control(on_threshold=v, off_threshold=round(v * 0.6, 3))))
         f.addRow("Co-contraction threshold", self._spin(0.1, 1.0, d.co_threshold, 0.01, lambda v: self._set_control(co_threshold=v)))
         f.addRow("Co-contraction window (s)", self._spin(0.02, 0.5, d.co_window_s, 0.01, lambda v: self._set_control(co_window_s=v)))
+        f.addRow("Wrist speed (x hand)", self._spin(0.1, 1.5, d.wrist_ratio, 0.05, lambda v: self._set_control(wrist_ratio=v)))
+        f.addRow("Lock hold (s)", self._spin(0.6, 3.0, d.lock_hold_s, 0.1, lambda v: self._set_control(lock_hold_s=v)))
         self.port_box = QComboBox()
         self.port_box.setEditable(True)
         self.port_box.addItems(list_ports())
@@ -698,12 +700,16 @@ class MainWindow(QMainWindow):
         self.lab.closed.connect(lambda: setattr(self, "lab", None))
         self.lab.show()
 
+    def connect_manual(self) -> None:
+        """Start on the keyboard source so A / B / C work straight away (the banner lists the keys)."""
+        self.source_box.setCurrentText(SOURCES[1])
+        self._toggle_connect()
+
     def start_kiosk(self) -> None:
         """Unattended exhibit: fullscreen, kids view, manual source, challenges on; Esc quits."""
         self.kiosk = True
-        self.source_box.setCurrentText(SOURCES[1])
         self.audience_box.setCurrentText("Kids")
-        self._toggle_connect()
+        self.connect_manual()
         self.bar_w.hide()
         self.showFullScreen()
 
