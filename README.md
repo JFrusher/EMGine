@@ -91,7 +91,7 @@ Rest and max squeeze per muscle set the controller thresholds.
 
 ### Audiences and grasp challenges
 
-The Audience box changes what the screen shows: **Kids** (big hand, plain captions, grasp challenges), **General** (adds live scopes, metric cards and the emulator tab) and **Engineer** (everything: log, recording, calibration, filter controls, Signal Lab).
+The Audience box changes what the screen shows: **Kids** (big hand, plain captions, grasp challenges), **General** (adds live scopes, metric cards and the emulator tab) and **Engineer** (everything: log, recording, calibration, filter controls).
 
 With Grasp challenges on, a ball, an egg and a cup of water appear in the hand. The fingers stop at the object; squeezing further is force, shown on the bar. Hold it in the green zone to win. The egg breaks if you squeeze too hard, and the cup also needs the wrist twisted. Grasp force is sent to the board as vibration feedback.
 
@@ -99,7 +99,7 @@ With Grasp challenges on, a ball, an egg and a cup of water appear in the hand. 
 
 ## Signal Lab
 
-Engineer view opens a second window that shows what each filter does, live. Input can be the live EMG, a demo EMG, a log sweep or white noise.
+The Signal Lab button (in every view) opens a second window that shows what each filter does, live. Input can be the live EMG, a demo EMG, a log sweep or white noise.
 
 - **Stage spectra:** live spectrum after every stage with a plain-language note. A grey dashed ghost shows the previous stage, a dotted line marks the hum frequency, and a readout gives the dB change versus the previous stage in the drift (0-5 Hz), hum and muscle (20-450 Hz) bands.
 - **Waterfall:** scrolling spectrogram of a chosen stage.
